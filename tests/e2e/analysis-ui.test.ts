@@ -124,7 +124,7 @@ test('부분 실패와 실행 중 취소: 저장한 화 수만 분석으로 세�
     const partial = await slot.innerText();
     assert.match(partial, /화 1개 분석 · \$/, '저장한 화만 분석으로 센다');
     assert.match(partial, /실패 001\.md/);
-    assert.doesNotMatch(partial, /응답을 받지 못한/, '응답을 받은 요청의 비용은 셌다');
+    assert.doesNotMatch(partial, /비용을 모르는 채/, '응답을 받은 요청의 비용은 셌다');
     await page.getByRole('button', { name: '남은 화 분석 (1)' }).waitFor();
 
     // 다시 분석하다가 취소: 요청은 이미 나갔고 응답이 없어 비용을 알 수 없다
@@ -138,7 +138,10 @@ test('부분 실패와 실행 중 취소: 저장한 화 수만 분석으로 세�
     await slot.getByText(/멈춤: /).waitFor({ timeout: 10_000 });
     const cancelled = await slot.innerText();
     assert.match(cancelled, /화 0개 분석 · \$0\.0000/);
-    assert.match(cancelled, /응답을 받지 못한 요청 1건은 이 금액에 없습니다\. 청구될 수 있으니/);
+    assert.match(cancelled, /비용을 모르는 채 끝난 요청 1건\(자동 재시도는 따로 세지 않음\)은 이 금액에 없습니다\. 청구될 수 있으니/);
+    // 취소한 화는 [실패한 화 다시 분석]이 아니라 [남은 화 분석]으로 다시 시킨다
+    await page.getByRole('button', { name: '남은 화 분석 (1)' }).waitFor();
+    assert.equal(await slot.getByRole('button', { name: /^실패한 화/ }).count(), 0);
   } finally {
     await closeWindow(app);
     await own.close();

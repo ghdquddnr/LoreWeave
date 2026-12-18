@@ -60,8 +60,8 @@ interface ConfirmDialog {
 
 type Result = { kind: 'analysis'; progress: AnalyzeProgress } | { kind: 'check'; outcome: CheckOutcome };
 
-/** 응답이 없는 요청은 사용량을 몰라 금액에서 빠진다. 청구 여부는 앱이 알 수 없다 */
-const unansweredNote = (n: number) => (n > 0 ? ` · 응답을 받지 못한 요청 ${n}건은 이 금액에 없습니다. 청구될 수 있으니 OpenAI에서 확인하세요` : '');
+/** 응답이 없는 요청은 사용량을 몰라 금액에서 빠진다. n은 호출 수라 SDK의 자동 재시도는 세지 않는다. 청구 여부는 앱이 알 수 없다 */
+const unansweredNote = (n: number) => (n > 0 ? ` · 비용을 모르는 채 끝난 요청 ${n}건(자동 재시도는 따로 세지 않음)은 이 금액에 없습니다. 청구될 수 있으니 OpenAI에서 확인하세요` : '');
 
 export const AnalysisBar = forwardRef<AnalysisBarHandle, Props>(function AnalysisBar(
   { file, projectToken, states, consent, beforeAnalyze, onAnalyzed, onNeedKey, lockInput, toolbarSlot, explorerSlot },

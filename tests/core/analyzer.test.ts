@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, test } from 'node:test';
 import type { Extraction } from '../../src/core/ai/extraction.ts';
-import { AiError, type AiClient, type JsonCall } from '../../src/main/ai-client.ts';
+import { AiError, createOpenAiClient, type AiClient, type JsonCall } from '../../src/main/ai-client.ts';
 import { AiStore, NewerFormatError } from '../../src/main/ai-db.ts';
 import { analysisStates, analyzeChapters, CHANGED_WHILE_ANALYZING, CONCURRENCY, estimate } from '../../src/main/analyzer.ts';
 
@@ -530,4 +530,14 @@ test('한 조각 저장 경로: 이름별 별칭 합침·자기 이름 제외, �
   assert.ok(calls[0]!.ok === 1 && calls[0]!.cost_usd > 0);
   assert.equal(store!.totalCost().toFixed(5), '0.00062');
   assert.deepEqual(await readFile(join(root, 'chapters', '004.md')), before, '원고 바이트 불변');
+});
+
+test('응답 없는 요청 수는 호출 수다: SDK가 5xx를 자동 재시도해 4번 보내도 1건으로 센다 (화면 문구는 재시도를 세지 않는다고 알린다)', { timeout: 30_000 }, async () => {
+  let sent = 0;
+  const fetch = async () => {
+    sent++;
+    return new Response('{"error":{"message":"synthetic"}}', { status: 500, headers: { 'content-type': 'application/json', 'retry-after-ms': '1' } });
+  };
+  const progress = await analyzeChapters(['001.md'], options(createOpenAiClient('sk-synthetic', { fetch })));
+  assert.deepEqual([sent, progress.unanswered, progress.saved, progress.costUsd], [4, 1, 0, 0]);
 });

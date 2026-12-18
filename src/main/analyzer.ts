@@ -63,7 +63,7 @@ export interface AnalyzeProgress {
   done: number;
   /** 분석을 저장한 화 */
   saved: number;
-  /** 보냈지만 응답(사용량)을 받지 못한 요청 (취소·연결 실패 등). costUsd에 없고 청구됐을 수 있다 */
+  /** 사용량을 받지 못하고 끝난 호출 (취소·연결 실패 등). SDK의 자동 재시도는 따로 세지 않는다. costUsd에 없고 청구됐을 수 있다 */
   unanswered: number;
   failed: { file: string; message: string }[];
   costUsd: number;
