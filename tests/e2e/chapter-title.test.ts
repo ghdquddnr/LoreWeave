@@ -150,7 +150,7 @@ test('화 제목 바꾸기: title 줄만 바뀌고 미저장 입력이 남으며
     assert.equal(await disk(), external);
     await nav(page, '밖에서').waitFor(); // 편집할 것이 없던 화는 외부 내용을 다시 읽는다
 
-    // 6) 새 검색은 새 제목을 보이고, 결과를 띄운 채 바꿔도 결과의 제목이 따라온다. 파일 이름·이웃 화는 그대로다
+    // 6) 바꾼 뒤의 새 검색은 색인의 새 제목을 보인다. 파일 이름·이웃 화는 그대로다
     await page.getByRole('searchbox', { name: '원고 검색' }).fill('외부');
     await page.getByRole('searchbox', { name: '원고 검색' }).press('Enter');
     const results = page.getByRole('list', { name: '검색 결과' });
@@ -158,6 +158,8 @@ test('화 제목 바꾸기: title 줄만 바뀌고 미저장 입력이 남으며
     if ((await input(page).count()) > 0) await page.getByRole('button', { name: '취소', exact: true }).click();
     await openTitle(page, '마지막');
     await input(page).press('Enter');
+    await nav(page, '마지막').or(page.getByRole('tab', { name: '마지막', exact: true })).first().waitFor();
+    await page.getByRole('searchbox', { name: '원고 검색' }).press('Enter');
     await results.getByText('마지막 · 1줄').waitFor();
     assert.equal(await disk(), doc('마지막', '외부 본문'));
     assert.equal(await readFile(join(dir, 'chapters', '002.md'), 'utf8'), TWO);

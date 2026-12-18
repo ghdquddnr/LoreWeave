@@ -902,7 +902,6 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
             projectToken={project.token}
             ref={search}
             active={searching}
-            titleOf={titleOf}
             onActiveChange={setSearching}
             beforeSearch={async () => {
               const saved = await (editor.current?.flush() ?? Promise.resolve());
