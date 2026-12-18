@@ -92,7 +92,7 @@ test('차이 보기: 내 화면(−)과 디스크(+)를 줄 단위로 보여 주
 
     // 내 내용 복사: 클립보드에 내 화면의 글이 들어간다
     await compare(page).getByRole('button', { name: '내 내용 복사' }).click();
-    await compare(page).getByText('복사했습니다').waitFor();
+    await page.locator('.conflict .copy-note').getByText('복사했습니다').waitFor();
     const clip = await app.evaluate(({ clipboard }) => clipboard.readText());
     assert.match(clip, /CHANGE_ME MINE1 MINE2/);
     assert.match(clip, /KEEP_B/);
@@ -190,7 +190,7 @@ test('내 내용 복사는 누른 순간의 편집기 문서를 복사한다: �
     // 비교가 준비된 뒤 편집하고 debounce(400ms) 전에 바로 복사
     await typeAtParagraphEnd(page, 'KEEP_A MINE', ' LATEST_BACKUP_MARKER');
     await compare(page).getByRole('button', { name: '내 내용 복사' }).click();
-    await compare(page).getByText('복사했습니다').waitFor();
+    await page.locator('.conflict .copy-note').getByText('복사했습니다').waitFor();
     let clip = await clipboard();
     assert.match(clip, /LATEST_BACKUP_MARKER/, '복사 직전의 입력이 백업에 있다');
     assert.match(clip, /KEEP_A MINE LATEST_BACKUP_MARKER/);

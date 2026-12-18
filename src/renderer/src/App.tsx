@@ -1010,6 +1010,7 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
                     {copyNote}
                   </>
                 }
+                onCopyBody={() => void copyBody()}
                 onLoaded={onLoaded}
                 onReadState={(state) => setRead({ key: editorKey, state })}
                 onReload={onReload}

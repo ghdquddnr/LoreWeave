@@ -79,6 +79,8 @@ interface Props {
   onQuoteMissing?(quote: string): void;
   /** 외부 수정 충돌 안내에서 파괴적인 선택보다 먼저 보이는 [본문 복사]와 그 결과 (복사와 상태는 부모가 갖는다) */
   conflictCopy?: ReactNode;
+  /** 차이 보기의 [내 내용 복사]: conflictCopy의 버튼과 같은 복사 */
+  onCopyBody(): void;
   /** true면 읽기 전용 (프로젝트를 바꾸는 동안 열린 에디터) */
   locked?: boolean;
   /**
@@ -212,7 +214,7 @@ function focusEditorUnlessTyping(target: Editor, keepFocus?: { current: HTMLElem
 let editorInstances = 0;
 
 const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>(function LoadedEditor(
-  { file, projectToken, loaded, onStatus, onSaved, onRecreated, onReload, jump, onQuoteMissing, onMatchMissing, locked = false, marks, onReady, keepFocus, conflictCopy },
+  { file, projectToken, loaded, onStatus, onSaved, onRecreated, onReload, jump, onQuoteMissing, onMatchMissing, locked = false, marks, onReady, keepFocus, conflictCopy, onCopyBody },
   ref,
 ) {
   const onRecreatedRef = useRef(onRecreated);
@@ -551,7 +553,7 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
         </div>
       )}
       {conflict && conflict.diskHash !== null && comparing && editor && (
-        <ConflictCompare file={file} projectToken={projectToken} diskHash={conflict.diskHash} editor={editor} />
+        <ConflictCompare file={file} projectToken={projectToken} diskHash={conflict.diskHash} editor={editor} onCopy={onCopyBody} />
       )}
       <EditorContent editor={editor} className="manuscript" />
     </>
