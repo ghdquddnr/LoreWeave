@@ -1,11 +1,12 @@
 // 원고 폴더의 파일 입출력 (M1-PLAN 4절). Electron에 의존하지 않아 Node에서 바로 테스트한다.
 //   - 쓰기는 같은 폴더의 임시 파일 → fsync → 이름 바꾸기 (원자적 쓰기)
 //   - 쓰기 직전과 이름 바꾸기(시도마다) 직전에 디스크 내용의 해시를 읽을 때의 해시와 비교해, 다른 프로그램이 바꾼 내용을 덮어쓰지 않는다
-//     (마지막 비교와 이름 바꾸기 사이의 짧은 틈은 일반 파일 시스템에서 막을 수 없다)
+//     (마지막 비교와 이름 바꾸기 사이의 짧은 틈은 일반 파일 시스템에서 막을 수 없다.
+//      다만 파일이 없어야 하는 쓰기(expectedHash null)는 이름 바꾸기 대신 하드 링크로 게시해, 그 틈에 생긴 외부 파일을 덮지 않는다)
 //   - UTF-8이 아닌 파일은 열지 않는다 (잘못 읽은 채로 저장하면 원고가 깨진다)
 
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { link, mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   CHAPTERS_DIR,
@@ -118,12 +119,17 @@ const diskHashOf = async (path: string) => {
   return disk ? hashOf(disk) : null;
 };
 
+/** 게시 직전(마지막 해시 확인 뒤, 이름 바꾸기·링크 전) 경쟁을 결정적으로 만들기 위한 시험용 연결점. 제품 코드는 넘기지 않는다 */
+export interface WriteHooks {
+  beforePublish?: () => Promise<void>;
+}
+
 /**
- * 임시 파일에 쓰고 fsync한 뒤 이름을 바꾼다. 이름 바꾸기 직전마다 디스크가 아직 expectedHash인지 다시 본다:
+ * 임시 파일에 쓰고 fsync한 뒤 이름을 바꾼다(expectedHash가 null이면 이름 바꾸기 대신 하드 링크로 게시한다). 이름 바꾸기 직전마다 디스크가 아직 expectedHash인지 다시 본다:
  * 임시 파일을 준비하거나 재시도를 기다리는 동안 다른 프로그램이 바꾸거나 지우거나 만들었으면 쓰지 않고 conflict를 돌려준다.
  * 백신·OneDrive 등이 파일을 잠시 잡고 있으면 이름 바꾸기가 실패하므로 짧게 재시도한다
  */
-async function atomicWrite(path: string, bytes: Uint8Array, expectedHash: string | null): Promise<WriteResult> {
+async function atomicWrite(path: string, bytes: Uint8Array, expectedHash: string | null, hooks?: WriteHooks): Promise<WriteResult> {
   const temp = `${path}.${randomUUID()}.tmp`;
   try {
     const handle = await open(temp, 'wx');
@@ -147,11 +153,31 @@ async function atomicWrite(path: string, bytes: Uint8Array, expectedHash: string
         await rm(temp, { force: true });
         return { status: 'conflict', diskHash };
       }
+      await hooks?.beforePublish?.();
       try {
-        await rename(temp, path);
+        if (expectedHash === null) {
+          // 파일이 없어야 하는 쓰기: 이름 바꾸기는 Windows에서 그 사이에 생긴 외부 파일을 덮으므로, 이미 있으면 실패하는 하드 링크로 게시한다.
+          // 링크를 지원하지 않는 파일 시스템에서는 이름 바꾸기로 대신하지 않고 오류로 끝낸다 (원고를 덮을 수 있는 쪽으로 물러서지 않는다)
+          await link(temp, path);
+          // 게시는 끝났다: 임시 이름 정리가 실패해도 저장 결과를 바꾸지 않는다 (남은 .tmp는 화 목록에 나오지 않는다)
+          await rm(temp, { force: true }).catch(() => undefined);
+        } else {
+          await rename(temp, path);
+        }
         return { status: 'saved', hash: hashOf(bytes) };
       } catch (e) {
-        if (attempt >= 5 || !RETRY_CODES.has((e as NodeJS.ErrnoException).code ?? '')) throw e;
+        const code = (e as NodeJS.ErrnoException).code ?? '';
+        if (expectedHash === null && code === 'EEXIST') {
+          // 확인과 게시 사이에 외부 파일이 생겼다: 쓰지 않고 그 파일을 새 충돌 상대로 돌려준다. 그 사이 다시 지워졌다면 처음부터 다시 시도한다
+          const current = await diskHashOf(path);
+          if (current !== null) {
+            await rm(temp, { force: true });
+            return { status: 'conflict', diskHash: current };
+          }
+          if (attempt >= 5) throw e;
+          continue;
+        }
+        if (attempt >= 5 || !RETRY_CODES.has(code)) throw e;
         await sleep(50 * 2 ** attempt);
       }
     }
@@ -167,11 +193,11 @@ async function atomicWrite(path: string, bytes: Uint8Array, expectedHash: string
  * null이면 파일이 없을 때만 쓴다.
  * 같은 파일에 대한 쓰기는 호출하는 쪽이 한 번에 하나씩 보낸다.
  */
-export async function writeChapter(root: string, file: string, text: string, expectedHash: string | null): Promise<WriteResult> {
+export async function writeChapter(root: string, file: string, text: string, expectedHash: string | null, hooks?: WriteHooks): Promise<WriteResult> {
   const path = chapterPath(root, file);
   const diskHash = await diskHashOf(path);
   if (diskHash !== expectedHash) return { status: 'conflict', diskHash };
-  return atomicWrite(path, Buffer.from(text, 'utf8'), expectedHash);
+  return atomicWrite(path, Buffer.from(text, 'utf8'), expectedHash, hooks);
 }
 
 export async function createChapter(root: string): Promise<{ file: string } & ChapterContent> {

@@ -98,3 +98,44 @@ test('새 화: chapters 폴더가 없으면 만든다', async () => {
   await rm(join(root, 'chapters'), { recursive: true });
   assert.equal((await createChapter(root)).file, '001.md');
 });
+
+test('쓰기(파일이 없어야 함, null): 파일이 없으면 만들고 임시 파일을 남기지 않는다', async () => {
+  const result = await writeChapter(root, '001.md', '복구 본문\n', null);
+  assert.equal(result.status, 'saved');
+  assert.equal(await readFile(chapter('001.md'), 'utf8'), '복구 본문\n');
+  assert.deepEqual(await readdir(join(root, 'chapters')), ['001.md']);
+});
+
+test('쓰기(null): 이미 파일이 있으면 쓰지 않고 그 파일의 해시로 conflict를 돌려준다', async () => {
+  await writeFile(chapter('001.md'), '외부가 먼저 만듦\n');
+  const external = (await readChapter(root, '001.md')).hash;
+  assert.deepEqual(await writeChapter(root, '001.md', '내 복구\n', null), { status: 'conflict', diskHash: external });
+  assert.equal(await readFile(chapter('001.md'), 'utf8'), '외부가 먼저 만듦\n');
+  assert.deepEqual(await readdir(join(root, 'chapters')), ['001.md']);
+});
+
+test('쓰기(null) 경쟁: 마지막 확인 뒤 게시 직전에 외부 파일이 생겨도 덮지 않고 conflict, 이웃 불변, 임시 파일 정리', async () => {
+  await writeFile(chapter('002.md'), '이웃\n');
+  const external = '외부가 확인 뒤에 만듦\n';
+  let hookCalls = 0;
+  const result = await writeChapter(root, '001.md', '내 복구\n', null, {
+    beforePublish: async () => {
+      hookCalls++;
+      await writeFile(chapter('001.md'), external);
+    },
+  });
+  assert.equal(hookCalls, 1);
+  assert.equal(await readFile(chapter('001.md'), 'utf8'), external, '외부 파일이 그대로다');
+  assert.equal(result.status, 'conflict');
+  assert.equal((result as { diskHash: string }).diskHash, (await readChapter(root, '001.md')).hash);
+  assert.equal(await readFile(chapter('002.md'), 'utf8'), '이웃\n');
+  assert.deepEqual((await readdir(join(root, 'chapters'))).sort(), ['001.md', '002.md']);
+});
+
+test('쓰기(해시 기반 일반 저장)는 그대로: 기대 해시가 맞으면 이름 바꾸기로 교체한다', async () => {
+  await writeFile(chapter('001.md'), '처음\n');
+  const { hash } = await readChapter(root, '001.md');
+  assert.equal((await writeChapter(root, '001.md', '수정\n', hash)).status, 'saved');
+  assert.equal(await readFile(chapter('001.md'), 'utf8'), '수정\n');
+  assert.deepEqual(await readdir(join(root, 'chapters')), ['001.md']);
+});
