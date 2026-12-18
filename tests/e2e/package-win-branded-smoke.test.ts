@@ -9,12 +9,11 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './launch.ts';
-import { chapterButton, editor, ONE, TWO } from './package-launch.ts';
+import { chapterButton, editor, ONE, TWO, withSyntheticDevServer } from './package-launch.ts';
 import { BARRIER_PHASES, launchBarriered } from './packaged-barrier.ts';
 
 const pkg = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')) as { name: string; version: string; main: string };
@@ -127,41 +126,32 @@ test('브랜드 실행본: 빌드(PE 문자열·아이콘·고지·비ASAR 검�
 
 test('브랜드 실행본도 상속된 ELECTRON_RENDERER_URL이 있어도 그 서버를 읽지 않고 file: renderer로 부팅한다 (production 시작 경계, isPackaged true)', { timeout: 200_000 }, async () => {
   assert.ok(built.exe, '첫 검사가 실행본을 만들어 두어야 한다');
-  const requests: string[] = [];
-  const server = createServer((req, res) => {
-    requests.push(`${req.method} ${req.url}`);
-    res.writeHead(200, { 'content-type': 'text/html' });
-    res.end('<!doctype html><title>SYNTHETIC DEV SERVER</title><body>SYNTHETIC DEV SERVER</body>');
+  // 합성 loopback 서버의 수명은 공용 도우미가 맡는다: 장벽 거절·launch 오류·앱 close 실패에도 닫힌다
+  await withSyntheticDevServer(async ({ url, requests }) => {
+    const userData = await tempDir('brsmoke-guard-userdata');
+    const project = await tempDir('brsmoke-guard-project');
+    await mkdir(join(project, 'chapters'));
+    await writeFile(join(project, 'chapters', '001.md'), ONE);
+    const launched = await launchBarriered(built.exe, userData, userData, { ELECTRON_RENDERER_URL: url });
+    assert.ok(!launched.refused, '장벽을 통과해야 한다');
+    const { page } = launched;
+    try {
+      assert.deepEqual(launched.phases, BARRIER_PHASES);
+      const facts = JSON.parse((await launched.evalMain("JSON.stringify({ defaultApp: process.defaultApp ?? null, isPackaged: globalThis.__lw.app.isPackaged, envUrl: process.env['ELECTRON_RENDERER_URL'] ?? null })")) as string) as { defaultApp: boolean | null; isPackaged: boolean; envUrl: string | null };
+      console.error('BRANDED_GUARD_FACTS', JSON.stringify(facts));
+      assert.equal(facts.envUrl, url, '실행본 프로세스가 개발 서버 변수를 실제로 상속했다');
+      await page.waitForLoadState('load');
+      await page.getByRole('button', { name: '원고 폴더 열기', exact: true }).waitFor();
+      assert.match(page.url(), /^file:.*renderer[\\/]index\.html$/i);
+      assert.equal(await page.getByText('SYNTHETIC DEV SERVER').count(), 0);
+      assert.deepEqual(requests, [], '상속된 개발 서버 주소로 요청이 0이다');
+      await launched.stubFolderDialog(project);
+      await page.getByRole('button', { name: '원고 폴더 열기', exact: true }).click();
+      await chapterButton(page, '첫째 화').click();
+      await editor(page).getByText('포장 검사 본문 하나', { exact: true }).waitFor();
+      assert.deepEqual(requests, [], '이후에도 요청 0');
+    } finally {
+      await launched.close();
+    }
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/index.html`;
-  assert.equal((await fetch(url)).status, 200, '서버 준비 장벽: 앱 실행 전에 서버가 응답한다');
-  requests.length = 0;
-  const userData = await tempDir('brsmoke-guard-userdata');
-  const project = await tempDir('brsmoke-guard-project');
-  await mkdir(join(project, 'chapters'));
-  await writeFile(join(project, 'chapters', '001.md'), ONE);
-  const launched = await launchBarriered(built.exe, userData, userData, { ELECTRON_RENDERER_URL: url });
-  assert.equal(launched.refused, false);
-  if (launched.refused) return;
-  const { page } = launched;
-  try {
-    assert.deepEqual(launched.phases, BARRIER_PHASES);
-    const facts = JSON.parse((await launched.evalMain("JSON.stringify({ defaultApp: process.defaultApp ?? null, isPackaged: globalThis.__lw.app.isPackaged, envUrl: process.env['ELECTRON_RENDERER_URL'] ?? null })")) as string) as { defaultApp: boolean | null; isPackaged: boolean; envUrl: string | null };
-    console.error('BRANDED_GUARD_FACTS', JSON.stringify(facts));
-    assert.equal(facts.envUrl, url, '실행본 프로세스가 개발 서버 변수를 실제로 상속했다');
-    await page.waitForLoadState('load');
-    await page.getByRole('button', { name: '원고 폴더 열기', exact: true }).waitFor();
-    assert.match(page.url(), /^file:.*renderer[\\/]index\.html$/i);
-    assert.equal(await page.getByText('SYNTHETIC DEV SERVER').count(), 0);
-    assert.deepEqual(requests, [], '상속된 개발 서버 주소로 요청이 0이다');
-    await launched.stubFolderDialog(project);
-    await page.getByRole('button', { name: '원고 폴더 열기', exact: true }).click();
-    await chapterButton(page, '첫째 화').click();
-    await editor(page).getByText('포장 검사 본문 하나', { exact: true }).waitFor();
-    assert.deepEqual(requests, [], '이후에도 요청 0');
-  } finally {
-    await launched.close();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
 });
