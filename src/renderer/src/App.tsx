@@ -8,6 +8,7 @@ import type { AnalysisState, AppearanceBootstrap, CheckState, ProjectOpened, Sea
 import { AnalysisBar, type AnalysisBarHandle } from './AnalysisBar.tsx';
 import { ActivityBar, ChapterTabs } from './Shell.tsx';
 import { ChapterEditor, type ChapterEditorHandle, type Jump, type SaveStatus } from './ChapterEditor.tsx';
+import { ChapterTitleEditor } from './ChapterTitleEditor.tsx';
 import { CommandPalette, type PaletteCommand } from './CommandPalette.tsx';
 import { ErrorNote } from './ErrorNote.tsx';
 
@@ -549,6 +550,45 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
     });
 
   /**
+   * 열린 화의 제목 바꾸기. leave()를 쓰지 않는다: 제목 때문에 입력을 버리겠냐고 묻지 않고, 저장하지 못한 입력이 있으면 바꾸지 않는다.
+   * 성공하면 편집기를 다시 연다: 옛 머리말·해시를 든 편집기의 다음 저장이 거짓 충돌이 되거나 옛 제목을 되돌리지 않게
+   */
+  /** 제목 바꾸기가 만든 상태줄 오류의 번호: 다음 성공 때 그 오류만 거둔다 */
+  const titleErrorSeq = useRef(-1);
+  const renameChapter = async (target: string, title: string): Promise<boolean> => {
+    let renamed = false;
+    await lockedAction(async (gen) => {
+      if (!project || fileRef.current !== target) return false;
+      const clean = (await editor.current?.flush()) ?? false;
+      if (!isCurrent(gen)) return false;
+      if (!clean) {
+        setError('저장하지 못한 입력이 있어 제목을 바꾸지 않았습니다. 저장 문제를 해결한 뒤 다시 시도하세요');
+        titleErrorSeq.current = errorSeqRef.current;
+        return false;
+      }
+      let saved;
+      try {
+        saved = await api.chapters.setTitle(target, title, project.token);
+      } catch (e) {
+        if (isCurrent(gen)) {
+          fail(e, '제목을 바꾸지 못했습니다. ');
+          titleErrorSeq.current = errorSeqRef.current;
+        }
+        return false;
+      }
+      renamed = true;
+      if (!(await settled(gen))) return true;
+      if (titleErrorSeq.current === errorSeqRef.current) setError(null);
+      setProject((p) => p && { ...p, list: { ...p.list, chapters: p.list.chapters.map((c) => (c.file === target ? { ...c, title: saved.title } : c)) } });
+      // 분석·검사는 파일 내용 해시로 "바뀜"을 가린다: 표시를 지금 파일에 맞춘다
+      refreshAi();
+      setReloadKey((k) => k + 1);
+      return true;
+    });
+    return renamed;
+  };
+
+  /**
    * 화 만들기는 성공했지만 화 목록을 다시 읽지 못한 경우: 만들어진 파일 이름. 목록만 다시 읽어 복구한다 (생성은 다시 실행하지 않는다).
    * 프로젝트가 바뀌면 지운다
    */
@@ -862,6 +902,7 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
             projectToken={project.token}
             ref={search}
             active={searching}
+            titleOf={titleOf}
             onActiveChange={setSearching}
             beforeSearch={async () => {
               const saved = await (editor.current?.flush() ?? Promise.resolve());
@@ -934,6 +975,12 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
               <span className="file-path" title={`chapters/${file}`}>
                 chapters/{file}
               </span>
+              <ChapterTitleEditor
+                key={`${projectGen}:${file}`}
+                title={current?.title ?? ''}
+                disabled={busy || readState !== 'ready'}
+                onSave={(title) => renameChapter(file, title)}
+              />
               <div ref={setToolbarSlot} className="toolbar-actions" />
             </div>
           )}

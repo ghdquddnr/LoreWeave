@@ -42,7 +42,9 @@ export function readFrontmatterFields(frontmatter: string | null): Record<string
   for (const line of (frontmatter ?? '').split('\n')) {
     const m = /^([^\s#:-][^\s:]*):\s*(.*)$/.exec(line);
     if (!m || m[2] === '') continue;
-    fields[m[1]!] = m[2]!.replace(/^(['"])(.*)\1$/, '$2');
+    const quoted = /^(['"])(.*)\1$/.exec(m[2]!);
+    // 작은따옴표 안의 ''는 YAML에서 작은따옴표 한 글자다
+    fields[m[1]!] = !quoted ? m[2]! : quoted[1] === "'" ? quoted[2]!.replaceAll("''", "'") : quoted[2]!;
   }
   return fields;
 }
@@ -78,6 +80,30 @@ export function setFrontmatterField(raw: string, key: string, value: string): st
     frontmatter = lines.join('\n');
   }
   return joinEnvelope({ ...envelope, frontmatter }, body);
+}
+
+/** 그대로 쓰면 YAML에서 뜻이 달라지는 값: 표시 글자로 시작, `: `·` #` 포함, `:`로 끝남 */
+const NEEDS_QUOTES = /^[-?:,[\]{}#&*!|>'"%@`]|:(\s|$)|\s#/;
+
+/**
+ * 화 제목(frontmatter `title`) 한 줄만 바꾼 파일 내용. BOM·줄바꿈·본문·다른 필드는 그대로다.
+ * 한 줄만 바꿔서는 안전하지 않은 파일(섞인 줄바꿈, 여러 줄 값, title 줄이 둘 등)은 고치지 않고 이유를 알린다.
+ */
+export function setChapterTitle(raw: string, input: string): string {
+  if (/[\u0000-\u001f\u007f\u2028\u2029]/.test(input)) throw new Error('화 제목에는 줄바꿈이나 탭 같은 제어 문자를 넣을 수 없습니다');
+  const title = input.trim();
+  if (!title) throw new Error('화 제목을 입력하세요');
+  const { envelope } = splitEnvelope(raw);
+  if (envelope.lineEnding === 'mixed') throw new Error('이 파일은 줄바꿈 방식이 섞여 있어 제목만 바꿀 수 없습니다. 외부 편집기에서 줄바꿈을 하나로 맞춘 뒤 다시 시도하세요');
+  const unsafe = () => new Error('이 파일의 머리말 형식 때문에 제목을 안전하게 바꿀 수 없습니다. 외부 편집기에서 title 줄을 확인하세요');
+  const lines = envelope.frontmatter?.split('\n') ?? [];
+  const at = lines.findIndex((l) => l.startsWith('title:'));
+  // 다음의 빈 줄이 아닌 줄이 들여쓴 값·목록이면 title은 여러 줄 값이다
+  if (at !== -1 && /^(\s|-\s)/.test(lines.slice(at + 1).find((l) => l.trim() !== '') ?? '')) throw unsafe();
+  const next = setFrontmatterField(raw, 'title', NEEDS_QUOTES.test(title) ? `'${title.replaceAll("'", "''")}'` : title);
+  // 읽었을 때 입력한 제목이 나오지 않으면(같은 키가 둘 등) 쓰지 않는다
+  if (readFrontmatterFields(splitEnvelope(next).envelope.frontmatter)['title'] !== title) throw unsafe();
+  return next;
 }
 
 /** 새 화 파일 내용: 최소 frontmatter + 빈 본문 (저장하면 마지막 개행이 붙는다) */

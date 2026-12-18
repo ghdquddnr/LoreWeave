@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { chapterInfo, setChapterTitle } from '../../src/core/project/chapters.ts';
+import { retitleChapter } from '../../src/main/project-files.ts';
+
+const BOM = '\uFEFF';
+const doc = (eol: string, title: string, bom = BOM) => `${bom}---${eol}id: one${eol}# 메모${eol}title: ${title}${eol}pov: 하나${eol}---${eol}본문 **그대로**${eol}${eol}끝${eol}`;
+
+test('화 제목: title 줄 하나만 바뀌고 BOM·줄바꿈·다른 메타데이터·본문은 바이트 그대로다', () => {
+  for (const eol of ['\n', '\r\n'])
+    for (const bom of ['', BOM]) assert.equal(setChapterTitle(doc(eol, '옛 제목', bom), '새 제목'), doc(eol, '새 제목', bom));
+  // 마지막 개행이 없는 파일
+  assert.equal(setChapterTitle('---\ntitle: a\n---\n본문', 'b'), '---\ntitle: b\n---\n본문');
+  // title이 없으면 닫는 줄 앞에, frontmatter가 없으면 맨 앞에 만든다
+  assert.equal(setChapterTitle('---\r\nid: one\r\n---\r\n본문\r\n', '셋'), '---\r\nid: one\r\ntitle: 셋\r\n---\r\n본문\r\n');
+  assert.equal(setChapterTitle(`${BOM}# 소제목\r\n본문\r\n`, '셋'), `${BOM}---\r\ntitle: 셋\r\n---\r\n# 소제목\r\n본문\r\n`);
+});
+
+test('화 제목: YAML에서 뜻이 달라지는 글자는 따옴표로 감싸고, 읽으면 입력한 제목이 그대로 나온다', () => {
+  const cases: [string, string][] = [
+    ['1화: 시작', "'1화: 시작'"],
+    ['[1화] 문', "'[1화] 문'"],
+    ['문 #2', "'문 #2'"],
+    ['"안녕"', `'"안녕"'`],
+    ["'그날'", "'''그날'''"],
+    ['- 끝', "'- 끝'"],
+    ['끝:', "'끝:'"],
+    ['그의 말 "가자" 😀', '그의 말 "가자" 😀'],
+    ["D-7, it's", "D-7, it's"],
+  ];
+  for (const [title, written] of cases) {
+    const next = setChapterTitle(doc('\n', '옛'), title);
+    assert.equal(next, doc('\n', written), title);
+    assert.equal(chapterInfo(next, '001.md').title, title);
+  }
+  assert.equal(setChapterTitle(doc('\n', '옛'), '  앞뒤 공백  '), doc('\n', '앞뒤 공백'));
+});
+
+test('화 제목: 안전하게 한 줄만 바꿀 수 없으면 바꾸지 않고 이유를 알린다', () => {
+  const ok = '---\ntitle: a\n---\n본문\n';
+  for (const bad of ['', '   ', '두\n줄', '탭\t', '끝\u2028']) assert.throws(() => setChapterTitle(ok, bad), /제목/);
+  assert.throws(() => setChapterTitle('---\r\ntitle: a\n---\r\n본문\r\n', 'b'), /줄바꿈/);
+  assert.throws(() => setChapterTitle('---\ntitle: a\ntitle: c\n---\n본문\n', 'b'), /머리말/);
+  assert.throws(() => setChapterTitle('---\ntitle: |\n  여러 줄\n---\n본문\n', 'b'), /머리말/);
+  assert.throws(() => setChapterTitle('---\ntitle:\n\n  - a\n---\n본문\n', 'b'), /머리말/);
+});
+
+async function project(text: string) {
+  const dir = await mkdtemp(join(tmpdir(), 'loreweave-title-'));
+  await mkdir(join(dir, 'chapters'));
+  await writeFile(join(dir, 'chapters', '001.md'), text);
+  return dir;
+}
+
+test('화 제목 저장: 파일 이름은 그대로고 title 줄만 디스크에 쓴다', async () => {
+  const dir = await project(doc('\r\n', '옛'));
+  const path = join(dir, 'chapters', '001.md');
+  assert.equal((await retitleChapter(dir, '001.md', '새')).title, '새');
+  assert.equal(await readFile(path, 'utf8'), doc('\r\n', '새'));
+  assert.deepEqual(await readdir(join(dir, 'chapters')), ['001.md']);
+});

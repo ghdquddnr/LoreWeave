@@ -91,6 +91,8 @@ export interface LoreweaveApi {
      * 발급은 디스크에 성공했지만 뒤이은 목록 조회가 실패하면 list는 null이고 listError에 이유가 있다 (발급 실패가 아니다: 다시 발급하지 않는다)
      */
     reissueId(file: string, token: number): Promise<{ list: ChapterList } | { list: null; listError: string }>;
+    /** frontmatter title 한 줄만 바꾼다. 파일에 적힌 새 제목을 돌려준다. 실패하면 파일은 그대로다 */
+    setTitle(file: string, title: string, token: number): Promise<{ title: string }>;
     /** 다른 프로그램이 화 파일을 바꾸거나 지웠을 때 (지웠으면 hash는 null). 이 앱이 쓴 변경은 알리지 않는다 */
     onChangedOutside(listener: (change: { file: string; hash: string | null }) => void): () => void;
   };
@@ -164,6 +166,7 @@ export const CHANNELS = {
   chapterChangedOutside: 'chapter:changed-outside',
   chaptersSearch: 'chapters:search',
   chapterReissueId: 'chapter:reissue-id',
+  chapterSetTitle: 'chapter:set-title',
   aiStatus: 'ai:status',
   aiSetKey: 'ai:set-key',
   aiDeleteKey: 'ai:delete-key',

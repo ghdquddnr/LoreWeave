@@ -23,13 +23,15 @@ interface Props {
   /** 검색 결과를 보여 주는 중인지 (목록 대신) */
   onActiveChange(active: boolean): void;
   active: boolean;
+  /** 화 목록의 지금 제목: 검색한 뒤 제목을 바꿔도 결과가 옛 제목을 보이지 않게 한다 */
+  titleOf(file: string): string;
 }
 
 const NOT_SAVED = 'not-saved';
 const NOT_SAVED_NOTE = '저장하지 못해 검색하지 않았습니다. 저장 문제(저장 상태 표시)를 해결한 뒤 다시 검색하세요. 입력한 글은 그대로입니다.';
 
 export const SearchPanel = forwardRef<SearchPanelHandle, Props>(function SearchPanel(
-  { projectToken, beforeSearch, onOpen, onResultShown, onActiveChange, active },
+  { projectToken, beforeSearch, onOpen, onResultShown, onActiveChange, active, titleOf },
   ref,
 ) {
   const input = useRef<HTMLInputElement>(null);
@@ -246,7 +248,7 @@ export const SearchPanel = forwardRef<SearchPanelHandle, Props>(function SearchP
                 <li key={`${hit.file}:${hit.line}`}>
                   <button type="button" onClick={() => onOpen(hit, match)} title={`${hit.file} ${hit.line + 1}번째 줄`}>
                     <span className="search-where">
-                      {hit.title} · {hit.line + 1}줄
+                      {titleOf(hit.file)} · {hit.line + 1}줄
                     </span>
                     <span className="search-text">
                       {before}
