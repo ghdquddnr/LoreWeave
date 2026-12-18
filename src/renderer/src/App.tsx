@@ -343,7 +343,7 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
   /** 현재 화를 저장한다. 저장 못 한 변경이 남으면 계속할지 묻는다 */
   const leave = useCallback(async (): Promise<boolean> => {
     const clean = (await editor.current?.flush()) ?? true;
-    return clean || window.confirm('저장되지 않은 변경이 있습니다. 그래도 계속할까요? (변경은 사라집니다)');
+    return clean || api.app.confirmDiscard('저장되지 않은 변경이 있습니다. 그래도 계속할까요? (변경은 사라집니다)');
   }, []);
 
   /** 창 닫기: 저장을 마쳤으면 닫아도 된다고 답한다. 저장하지 못한 변경이 남았으면 renderer는 묻지 않고 main에 알린다 (폐기 확인은 main이 같은 닫기 시도에 하나만 띄운다) */

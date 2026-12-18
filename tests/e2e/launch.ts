@@ -34,6 +34,14 @@ export async function launch(userData: string, env: Record<string, string> = {},
   }
   const page = await app.firstWindow();
   await page.waitForLoadState('domcontentloaded');
+  // 화·프로젝트 이동의 폐기 확인(main의 native 확인창)은 자동 검사가 누를 수 없다: 같은 문구를 renderer의 confirm으로 돌려 page의 dialog 이벤트로 답한다
+  // (듣는 곳이 없으면 Playwright가 취소해 머무른다). 제품의 처리기는 realConfirmDiscard에 남긴다
+  await app.evaluate(({ ipcMain }) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: never[]) => unknown> })._invokeHandlers;
+    (globalThis as unknown as { realConfirmDiscard: unknown }).realConfirmDiscard = handlers.get('app:confirm-discard');
+    handlers.set('app:confirm-discard', ((event: { sender: { executeJavaScript(code: string): Promise<boolean> } }, message: string) =>
+      event.sender.executeJavaScript(`window.confirm(${JSON.stringify(message)})`)) as never);
+  });
   return { app, page };
 }
 

@@ -234,6 +234,9 @@ interface CloseAttempt {
   discarding: boolean;
 }
 
+/** 폐기 확인의 안내 한 줄: 머무르면 글이 남고, 어디서 복사해 둘 수 있는지 */
+const keptTextHint = (stay: string) => `[${stay}]를 고르면 글이 화면에 남습니다. 저장 실패·충돌 안내에 [본문 복사]가 보이면 그것으로 먼저 보관할 수 있습니다.`;
+
 /**
  * 창을 닫기 전에 renderer에 저장할 기회를 준다. renderer가 저장을 마치고 true로 답해야 닫는다 (false는 사용자가 닫기를 취소한 것이다: 창을 그대로 둔다).
  * 시간이 지나도 답이 없으면 (저장 지연·renderer 멈춤) 저장 완료도 사용자의 폐기 승인도 아니므로 닫지 않는다: renderer와 무관한 native 안내로 "계속 기다리기"/"닫기 취소"를 묻는다.
@@ -323,7 +326,7 @@ export function guardWindowClose(win: BrowserWindow): void {
         type: 'warning',
         title: '저장하지 못한 변경이 있습니다',
         message: '저장되지 않은 변경이 있습니다. 그래도 계속할까요? (변경은 사라집니다)',
-        detail: '저장하지 않고 닫으면 저장하지 못한 글이 사라집니다.',
+        detail: `저장하지 않고 닫으면 저장하지 못한 글이 사라집니다. ${keptTextHint('닫지 않기')}`,
         buttons: ['저장하지 않고 닫기', '닫지 않기'],
         defaultId: 1,
         cancelId: 1,
@@ -355,6 +358,27 @@ export function guardWindowClose(win: BrowserWindow): void {
 }
 
 export function registerIpc(): void {
+  // 화·프로젝트 이동의 폐기 확인. renderer의 window.confirm은 기본 버튼이 승인(OK)이라 Enter 한 번에 글이 버려졌다
+  ipcMain.handle(CHANNELS.confirmDiscard, async (event, message: string) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win) return false;
+    try {
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'warning',
+        title: '저장하지 못한 변경이 있습니다',
+        message,
+        detail: keptTextHint('머무르기'),
+        buttons: ['저장하지 않고 계속', '머무르기'],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+      });
+      return response === 0;
+    } catch {
+      return false; // 묻지 못했으면 버리지 않는다
+    }
+  });
+
   ipcMain.handle(CHANNELS.projectChoose, async (event) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win) return null;
