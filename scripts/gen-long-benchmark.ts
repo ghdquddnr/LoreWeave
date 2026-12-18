@@ -9,7 +9,7 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { costUsd } from '../src/core/ai/cost.ts';
-import { BudgetExceeded, withBudget } from './lib/budget.ts';
+import { BudgetExceeded, unknownNote, withBudget } from './lib/budget.ts';
 import {
   canonOnly,
   chapterFile,
@@ -116,15 +116,17 @@ runWithStoredKey(async ({ client, args }) => {
           promptVersion: FILLER_PROMPT_VERSION,
           model: MODEL,
           modelVersion: result.modelVersion,
-          usage: result.usage,
-          costUsd: costUsd(MODEL, result.usage),
+          // 사용량이 없던 응답은 0원이 아니라 모름으로 남긴다
+          usage: result.usageMissing ? null : result.usage,
+          costUsd: result.usageMissing ? null : costUsd(MODEL, result.usage),
+          ...(result.usageMissing ? { usageMissing: true } : {}),
           latencyMs: result.latencyMs,
           at: new Date().toISOString(),
         };
         appendFileSync(logPath, JSON.stringify(line) + '\n');
         done.push(line);
         made++;
-        console.log(`${n}화 「${filler.title}」 ${text.length}자 · 누적 $${ai.spent().toFixed(4)}`);
+        console.log(`${n}화 「${filler.title}」 ${text.length}자 · 누적 $${ai.spent().toFixed(4)}${unknownNote(ai.unknown())}`);
       } catch (e) {
         stopped = e instanceof BudgetExceeded ? e.message : `${n}화 생성 실패: ${e instanceof Error ? e.message : String(e)}`;
         return;
@@ -138,7 +140,7 @@ runWithStoredKey(async ({ client, args }) => {
       for (let g = queue.shift(); g && !stopped; g = queue.shift()) await runGap(g);
     }),
   );
-  console.log(`중간 화 ${made}개를 만들었습니다 · 비용 $${ai.spent().toFixed(4)}`);
+  console.log(`중간 화 ${made}개를 만들었습니다 · 비용 $${ai.spent().toFixed(4)}${unknownNote(ai.unknown())}`);
   if (stopped) throw new Error(`${stopped}. 다시 실행하면 없는 화부터 이어서 만듭니다.`);
   pack(chapters, out);
 });

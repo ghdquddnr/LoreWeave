@@ -129,7 +129,8 @@ export function withReservation(client: AiClient, o: ReserveOptions): ReservedCl
         const reserved = budget.reserve(callCostBound(o.model, call, maxOutputTokens));
         try {
           const result = await client.json({ ...call, maxOutputTokens });
-          budget.settle(reserved, costUsd(o.model, result.usage));
+          // 사용량이 없는 응답의 usage는 0으로 채워져 있다. 0원이 아니라 비용을 모르는 것이므로 예약액 전부를 남긴다
+          budget.settle(reserved, result.usageMissing ? null : costUsd(o.model, result.usage));
           return result;
         } catch (e) {
           const usage = (e as { usage?: Usage }).usage;

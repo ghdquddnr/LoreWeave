@@ -149,11 +149,13 @@ export function rawRecorder(dir: string, promptVersion: string, write: (path: st
         }
         throw e;
       }
-      const entry: RawAttempt = { ...base, seqEnd: ++seq, outcome: 'response', data: result.data, usage: result.usage, modelVersion: result.modelVersion };
+      // 사용량이 없던 응답은 0 usage를 기록하거나 오류에 붙이지 않는다 (붙이면 장부가 0원으로 정산한다)
+      const usage = result.usageMissing ? undefined : result.usage;
+      const entry: RawAttempt = { ...base, seqEnd: ++seq, outcome: 'response', data: result.data, ...(usage ? { usage } : {}), modelVersion: result.modelVersion };
       try {
         write(path(), entry);
       } catch (w) {
-        throw new RawRecordError(w instanceof Error ? w.message : String(w), result.usage);
+        throw new RawRecordError(w instanceof Error ? w.message : String(w), usage);
       }
       return result;
     },
