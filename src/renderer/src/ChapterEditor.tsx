@@ -258,14 +258,16 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
 
   /** expected: 덮어쓰기를 고른 경우 디스크의 해시. auto: 자동저장·재시도 타이머가 부른 저장 (명시적 flush는 아니다) */
   const save = useCallback(
-    async (expected?: string | null, auto = false): Promise<boolean> => {
+    async (expected?: string | null, auto = false, background = false): Promise<boolean> => {
       if (saving.current) {
         await saving.current;
         // 자동저장은 기존 쓰기를 기다리는 사이 조합이 시작됐다면 새 미확정 스냅샷을 쓰지 않는다 (compositionend가 다시 건다). 명시적 flush는 기존대로 대기 뒤 최신 본문을 저장한다
-        if (auto && (isComposing() || recreateFailed.current)) return false;
-        return saveRef.current(expected, auto);
+        if (auto && isComposing()) return false;
+        // 기다리던 쓰기가 다시 만들기 실패로 끝났다면, 자동 저장·창 포커스를 잃은 자동 flush는 그 실패 안내를 지우지 않는다 (명시적 flush는 그대로 저장한다)
+        if ((auto || background) && recreateFailed.current) return false;
+        return saveRef.current(expected, auto, background);
       }
-      if (auto && recreateFailed.current) return false;
+      if ((auto || background) && recreateFailed.current) return false;
       const editor = editorRef.current;
       if (!editor || (version.current === savedVersion.current && expected === undefined)) return true;
       if (status.current.kind === 'conflict' && expected === undefined) return false;
@@ -393,7 +395,7 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
   useImperativeHandle(
     ref,
     () => ({
-      flush: (options) => (options?.background && recreateFailed.current ? Promise.resolve(false) : saveRef.current()),
+      flush: (options) => saveRef.current(undefined, false, options?.background === true),
       lines: () => (editor ? visibleLines(editor.getJSON() as Doc) : null),
       editId: () => (editor ? `${instanceId}:${version.current}` : null),
       // 편집 가능 여부만 바꾸고 변경 알림(onUpdate)은 내지 않는다

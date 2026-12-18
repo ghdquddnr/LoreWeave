@@ -105,6 +105,9 @@ test('다시 만들기 쓰기가 실패해도(링크 미지원 흉내) 입력은
     assert.equal(await gflag(app, 'held'), true, '쓰기가 보류됐다');
     await typeAtEnd(' D');
     await page.waitForTimeout(2500); // 1.5초 자동 저장 타이머가 지나 기존 쓰기를 기다리는 상태
+    // 쓰기가 보류된 채 창이 포커스를 잃는다: 이 blur flush는 기존 쓰기를 기다리다가 실패 뒤 옛 해시로 실행되면 안 된다
+    await page.evaluate(() => void window.dispatchEvent(new Event('blur')));
+    await page.waitForTimeout(300);
     await release(app);
     await bar(page).getByText('저장 실패', { exact: false }).waitFor({ timeout: 15_000 });
     await page.waitForTimeout(1500);
