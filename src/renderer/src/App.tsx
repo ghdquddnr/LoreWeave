@@ -551,12 +551,14 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
 
   /**
    * 열린 화의 제목 바꾸기. leave()를 쓰지 않는다: 제목 때문에 입력을 버리겠냐고 묻지 않고, 저장하지 못한 입력이 있으면 바꾸지 않는다.
-   * 성공하면 편집기를 다시 연다: 옛 머리말·해시를 든 편집기의 다음 저장이 거짓 충돌이 되거나 옛 제목을 되돌리지 않게
+   * 성공하면 편집기가 새 머리말·해시를 저장 기준으로 삼는다 (옛 것을 든 채면 다음 저장이 거짓 충돌이 되거나 옛 제목을 되돌린다).
+   * 편집기가 알던 것과 다른 내용 위에 바꿨으면(감시 알림 전의 외부 수정) 다시 읽는다
    */
   /** 제목 바꾸기가 만든 상태줄 오류의 번호: 다음 성공 때 그 오류만 거둔다 */
   const titleErrorSeq = useRef(-1);
   const renameChapter = async (target: string, title: string): Promise<boolean> => {
     let renamed = false;
+    let adopted = false;
     await lockedAction(async (gen) => {
       if (!project || fileRef.current !== target) return false;
       const clean = (await editor.current?.flush()) ?? false;
@@ -582,9 +584,14 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
       setProject((p) => p && { ...p, list: { ...p.list, chapters: p.list.chapters.map((c) => (c.file === target ? { ...c, title: saved.title } : c)) } });
       // 분석·검사는 파일 내용 해시로 "바뀜"을 가린다: 표시를 지금 파일에 맞춘다
       refreshAi();
+      adopted = editor.current?.adoptHeader(saved.text, saved.baseHash, saved.hash) ?? false;
+      if (adopted) return false;
       setReloadKey((k) => k + 1);
       return true;
     });
+    // 잠금이 풀린 뒤 본문으로 돌아간다 (커서가 남아 있다). 저장하는 동안 다른 곳으로 옮긴 포커스는 빼앗지 않는다
+    const active = document.activeElement;
+    if (adopted && (!active || active === document.body || active.closest('.title-edit'))) editor.current?.focus();
     return renamed;
   };
 
