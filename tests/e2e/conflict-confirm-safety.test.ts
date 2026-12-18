@@ -100,9 +100,24 @@ test('충돌 해결 확인: 기본값은 머무르기, 확인 중 글·디스크
     await overwrite.waitFor({ timeout: 15_000 });
     await overwrite.click();
     await opened(5);
+    // 배너는 쓰기를 시작할 때(저장 중) 먼저 사라진다: 늦은 쓰기를 흉내 내고, 저장 완료 표시와 파일 내용을 기다린다. 쓰기 결과도 기록해 실패가 아님을 본다
+    await app.evaluate(({ ipcMain }) => {
+      const g = globalThis as unknown as { writeResults: string[] };
+      g.writeResults = [];
+      const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => Promise<{ status: string }>> })._invokeHandlers;
+      const original = handlers.get('chapter:write')!;
+      handlers.set('chapter:write', async (...args: unknown[]) => {
+        await new Promise((r) => setTimeout(r, 700));
+        const result = await original(...args);
+        g.writeResults.push(result.status);
+        return result;
+      });
+    });
     await answer(4, 0);
-    await banner.waitFor({ state: 'detached', timeout: 15_000 });
+    await page.getByRole('status').getByText('저장됨', { exact: true }).waitFor({ timeout: 15_000 });
+    assert.deepEqual(await app.evaluate(() => (globalThis as unknown as { writeResults: string[] }).writeResults), ['saved'], '쓰기 한 번, 성공');
     assert.equal(await readFile(path, 'utf8'), doc('Alpha text MINE LATER'));
+    assert.equal(await banner.count(), 0, '충돌 안내가 사라진 채다');
   } finally {
     await closeWindow(app);
   }
