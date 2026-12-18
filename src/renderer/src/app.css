@@ -256,6 +256,10 @@ button {
   border-bottom: 1px solid var(--lw-warn-line);
 }
 
+.conflict .copy-note {
+  color: inherit;
+}
+
 .statusbar {
   display: flex;
   align-items: center;

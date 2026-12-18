@@ -19,6 +19,8 @@ interface Props {
   /** watcher가 알린 가장 최근 디스크 해시 (이보다 오래된 읽기는 "다시 불러오는 중"으로 보인다) */
   diskHash: string;
   editor: Editor;
+  /** [내 내용 복사]: 충돌 배너의 [본문 복사]와 같은 복사·상태를 쓴다. 결과는 배너 한 곳에 보인다 */
+  onCopy(): void;
 }
 
 type View =
@@ -28,23 +30,13 @@ type View =
 
 const show = (text: string) => (text === '' ? '(빈 줄)' : text);
 
-export function ConflictCompare({ file, projectToken, diskHash, editor }: Props) {
+export function ConflictCompare({ file, projectToken, diskHash, editor, onCopy }: Props) {
   const [view, setView] = useState<View>({ kind: 'loading' });
   /** 디스크를 다시 읽는 중 (이미 비교나 오류가 보이는 상태에서의 다시 비교·새 해시 읽기). 가장 최근 요청이 끝날 때만 풀린다 */
   const [refreshing, setRefreshing] = useState(false);
-  /** 내 내용 복사의 결과: 가장 최근에 누른 복사의 대기·성공·실패만 보인다 */
-  const [copy, setCopy] = useState<'idle' | 'pending' | 'ok' | 'fail'>('idle');
-  const copySeq = useRef(0);
   /** 위쪽의 항상 살아있는 [다시 비교]: 오류 안내 안의 [다시 비교]가 읽는 동안 사라질 때 포커스가 잃어지지 않게 받는다 */
   const headerReload = useRef<HTMLButtonElement>(null);
   const seq = useRef(0);
-  useEffect(
-    () => () => {
-      copySeq.current++; // 비교를 닫은 뒤의 늦은 복사 응답은 버린다
-    },
-    [],
-  );
-
   const load = useCallback(async () => {
     const mine = ++seq.current;
     setRefreshing(true);
@@ -85,19 +77,6 @@ export function ConflictCompare({ file, projectToken, diskHash, editor }: Props)
     };
   }, [editor]);
 
-  const copyMine = async () => {
-    // 누른 순간의 편집기 문서를 읽는다 (화면의 비교 표는 debounce 때문에 최신 입력보다 늦을 수 있다)
-    const current = visibleLines(editor.getJSON() as Doc);
-    const mine = ++copySeq.current;
-    setCopy('pending'); // 이전 성공·실패 안내를 이번 조작의 결과처럼 남기지 않는다
-    try {
-      await navigator.clipboard.writeText(current.join('\n'));
-      if (mine === copySeq.current) setCopy('ok');
-    } catch {
-      if (mine === copySeq.current) setCopy('fail');
-    }
-  };
-
   const stale = view.kind === 'ready' && view.diskHash !== diskHash && !refreshing;
   const rereading = refreshing && view.kind !== 'loading';
   const stats = view.kind === 'ready' && view.ops ? diffStats(view.ops) : null;
@@ -116,15 +95,9 @@ export function ConflictCompare({ file, projectToken, diskHash, editor }: Props)
           <button ref={headerReload} type="button" className="link" onClick={() => void load()}>
             다시 비교
           </button>
-          <button type="button" className="link" onClick={() => void copyMine()}>
+          <button type="button" className="link" onClick={onCopy}>
             내 내용 복사
           </button>
-          {copy !== 'idle' && (
-            <span className={`copy-note ${copy === 'fail' ? 'error' : 'muted'}`} role="status">
-              {' '}
-              {copy === 'pending' ? '복사하는 중…' : copy === 'ok' ? '복사했습니다' : '복사하지 못했습니다. 원고는 그대로입니다. 다시 눌러 주세요'}
-            </span>
-          )}
         </span>
       </header>
       <p className="muted">
