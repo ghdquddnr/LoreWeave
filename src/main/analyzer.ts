@@ -63,8 +63,8 @@ export interface AnalyzeProgress {
   done: number;
   /** 분석을 저장한 화 */
   saved: number;
-  /** 사용량을 받지 못하고 끝난 호출 (취소·연결 실패 등). SDK의 자동 재시도는 따로 세지 않는다. costUsd에 없고 청구됐을 수 있다 */
-  unanswered: number;
+  /** 사용량을 모르는 호출 (취소·연결 실패, 사용량 없는 응답 등). SDK의 자동 재시도는 따로 세지 않는다. costUsd에 없고 청구됐을 수 있다 */
+  unpriced: number;
   failed: { file: string; message: string }[];
   costUsd: number;
   /** 키·모델·한도 문제로 멈췄거나 취소했으면 그 이유 */
@@ -91,7 +91,7 @@ export const CONCURRENCY = 2;
 
 export async function analyzeChapters(files: string[], o: AnalyzeOptions): Promise<AnalyzeProgress> {
   const now = o.now ?? (() => new Date());
-  const progress: AnalyzeProgress = { total: files.length, done: 0, saved: 0, unanswered: 0, failed: [], costUsd: 0, stopped: null };
+  const progress: AnalyzeProgress = { total: files.length, done: 0, saved: 0, unpriced: 0, failed: [], costUsd: 0, stopped: null };
   const report = () => o.onProgress?.({ ...progress, failed: [...progress.failed] });
   const log = (file: string, ok: boolean, usage: Usage, latencyMs: number) => {
     const cost = costUsd(o.model, usage);
@@ -151,7 +151,9 @@ export async function analyzeChapters(files: string[], o: AnalyzeOptions): Promi
           signal: o.signal,
         });
         waiting = false;
-        cost += log(file, true, result.usage, Math.round(performance.now() - started));
+        // 사용량이 없는 응답은 0원으로 기록하지 않고 비용을 모르는 호출로 센다 (결과는 그대로 쓴다)
+        if (result.usageMissing) progress.unpriced++;
+        else cost += log(file, true, result.usage, Math.round(performance.now() - started));
         modelVersion = result.modelVersion;
         parts.push(parseExtraction(result.data));
       }
@@ -183,7 +185,7 @@ export async function analyzeChapters(files: string[], o: AnalyzeOptions): Promi
     } catch (e) {
       const usage = (e as { usage?: Usage }).usage;
       if (usage) log(file, false, usage, Math.round(performance.now() - started));
-      else if (waiting && !REJECTED_KINDS.has(toAiError(e).kind)) progress.unanswered++;
+      else if (waiting && !REJECTED_KINDS.has(toAiError(e).kind)) progress.unpriced++;
       if (o.signal.aborted) {
         progress.stopped ??= '취소했습니다';
         return;

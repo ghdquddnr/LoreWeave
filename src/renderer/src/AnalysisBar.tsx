@@ -61,7 +61,7 @@ interface ConfirmDialog {
 type Result = { kind: 'analysis'; progress: AnalyzeProgress } | { kind: 'check'; outcome: CheckOutcome };
 
 /** 응답이 없는 요청은 사용량을 몰라 금액에서 빠진다. n은 호출 수라 SDK의 자동 재시도는 세지 않는다. 청구 여부는 앱이 알 수 없다 */
-const unansweredNote = (n: number) => (n > 0 ? ` · 비용을 모르는 채 끝난 요청 ${n}건(자동 재시도는 따로 세지 않음)은 이 금액에 없습니다. 청구될 수 있으니 OpenAI에서 확인하세요` : '');
+const unpricedNote = (n: number) => (n > 0 ? ` · 비용을 모르는 채 끝난 요청 ${n}건(자동 재시도는 따로 세지 않음)은 이 금액에 없습니다. 청구될 수 있으니 OpenAI에서 확인하세요` : '');
 
 export const AnalysisBar = forwardRef<AnalysisBarHandle, Props>(function AnalysisBar(
   { file, projectToken, states, consent, beforeAnalyze, onAnalyzed, onNeedKey, lockInput, toolbarSlot, explorerSlot },
@@ -418,7 +418,7 @@ export const AnalysisBar = forwardRef<AnalysisBarHandle, Props>(function Analysi
               <>
                 <p className={result.progress.stopped || result.progress.failed.length ? 'warning' : 'muted'} role="status">
                   화 {result.progress.saved}개 분석 · ${result.progress.costUsd.toFixed(4)}
-                  {unansweredNote(result.progress.unanswered)}
+                  {unpricedNote(result.progress.unpriced)}
                   {result.progress.stopped && ` · 멈춤: ${friendlyError(result.progress.stopped).summary}`}
                   {result.progress.failed.length > 0 && ` · 실패 ${result.progress.failed.map((f) => `${f.file} (${friendlyError(f.message).summary})`).join(', ')}`}
                 </p>
@@ -435,7 +435,7 @@ export const AnalysisBar = forwardRef<AnalysisBarHandle, Props>(function Analysi
                   ? `검사 완료: 문제 가능성 ${result.outcome.findings}개${result.outcome.lowConfidence ? ` (확신이 낮아 숨긴 것 ${result.outcome.lowConfidence}개)` : ''}`
                   : `검사하지 못함: ${friendlyError(result.outcome.stopped).summary}`}
                 {` · $${result.outcome.costUsd.toFixed(4)}`}
-                {unansweredNote(result.outcome.unanswered)}
+                {unpricedNote(result.outcome.unpriced)}
                 {result.outcome.analysis && ` · 먼저 분석한 화 ${result.outcome.analysis.saved}개`}
               </p>
             )}

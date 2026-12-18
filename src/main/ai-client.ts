@@ -17,6 +17,8 @@ export interface JsonCall {
 export interface JsonResult {
   data: unknown;
   usage: Usage;
+  /** 응답에 사용량이 없었다. usage의 0은 쓰지 않은 것이 아니라 모르는 것이다 */
+  usageMissing?: boolean;
   /** 실제로 응답한 모델 버전 */
   modelVersion: string;
   latencyMs: number;
@@ -88,6 +90,7 @@ export function createOpenAiClient(apiKey: string, options: { fetch?: typeof fet
         throw toAiError(e);
       }
       const u = res.usage;
+      const known = typeof u?.input_tokens === 'number' && typeof u.output_tokens === 'number';
       const usage: Usage = {
         inputTokens: u?.input_tokens ?? 0,
         cachedTokens: u?.input_tokens_details?.cached_tokens ?? 0,
@@ -95,15 +98,15 @@ export function createOpenAiClient(apiKey: string, options: { fetch?: typeof fet
         outputTokens: u?.output_tokens ?? 0,
       };
       if (res.status !== 'completed') {
-        throw Object.assign(new AiError(`응답이 끝나지 않았습니다 (${res.incomplete_details?.reason ?? res.status})`, 'incomplete'), { usage });
+        throw Object.assign(new AiError(`응답이 끝나지 않았습니다 (${res.incomplete_details?.reason ?? res.status})`, 'incomplete'), known ? { usage } : {});
       }
       let data: unknown;
       try {
         data = JSON.parse(res.output_text);
       } catch {
-        throw Object.assign(new AiError('응답을 JSON으로 읽을 수 없습니다', 'incomplete'), { usage });
+        throw Object.assign(new AiError('응답을 JSON으로 읽을 수 없습니다', 'incomplete'), known ? { usage } : {});
       }
-      return { data, usage, modelVersion: res.model, latencyMs: Math.round(performance.now() - started) };
+      return { data, usage, modelVersion: res.model, latencyMs: Math.round(performance.now() - started), ...(known ? {} : { usageMissing: true }) };
     },
   };
 }

@@ -1160,7 +1160,7 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
             </button>
           </span>
         )}
-        {ai && ai.totalCostUsd > 0 && <span className="cost" title="응답을 받은 요청만 더한 어림입니다. 청구액은 OpenAI에서 확인하세요.">이 프로젝트 AI 비용 ${ai.totalCostUsd.toFixed(4)}</span>}
+        {ai && ai.totalCostUsd > 0 && <span className="cost" title="사용량을 받은 응답만 더한 어림입니다. 자동 재시도의 앞선 시도 등은 빠지니 청구액은 OpenAI에서 확인하세요.">이 프로젝트 AI 비용 ${ai.totalCostUsd.toFixed(4)}</span>}
       </footer>
       {((saveDetailOpen && saveError?.detail) || (errorOpen && errorDetail)) && (
         <div className="tech-popover" role="note" aria-label="기술 상세">

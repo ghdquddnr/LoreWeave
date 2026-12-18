@@ -520,7 +520,7 @@ const hookAi = (app: ElectronApplication) =>
     ipcMain.removeHandler('ai:analyze');
     ipcMain.handle('ai:analyze', async (_e: unknown, ...args: unknown[]) => {
       g.hooks.analyzeCalls.push(args);
-      return { total: 1, done: 1, saved: 1, unanswered: 0, failed: [], costUsd: 0, stopped: null };
+      return { total: 1, done: 1, saved: 1, unpriced: 0, failed: [], costUsd: 0, stopped: null };
     });
   });
 const hookState = (app: ElectronApplication) =>
