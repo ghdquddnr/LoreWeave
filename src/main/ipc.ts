@@ -21,6 +21,7 @@ import {
   listChapters,
   readChapter,
   reissueChapterId,
+  retitleChapter,
   writeChapter,
 } from './project-files.ts';
 import { canEncrypt, deleteApiKey, hasStoredApiKey, loadApiKey, saveApiKey } from './secrets.ts';
@@ -409,6 +410,15 @@ export function registerIpc(): void {
     } catch (e) {
       return { list: null, listError: e instanceof Error ? e.message : String(e) };
     }
+  });
+  ipcMain.handle(CHANNELS.chapterSetTitle, async (_e, file: string, title: string, token: number) => {
+    const path = requireProject(token);
+    const saved = await retitleChapter(path, file, title);
+    if (stillOpen(token)) {
+      ownWrites.set(file, saved.hash);
+      await updateIndex((i) => reindexChapter(i, path, file));
+    }
+    return { title: saved.title };
   });
   ipcMain.handle(CHANNELS.aiStatus, () => aiStatus(true));
   ipcMain.handle(CHANNELS.aiSetKey, async (_e, key: string) => {

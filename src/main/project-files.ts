@@ -15,6 +15,7 @@ import {
   isChapterFileName,
   newChapterText,
   nextChapterFile,
+  setChapterTitle,
   setFrontmatterField,
   sortChapterFiles,
 } from '../core/project/chapters.ts';
@@ -257,4 +258,16 @@ export async function reissueChapterId(root: string, file: string): Promise<{ id
   const result = await writeChapter(root, file, next, hash);
   if (result.status === 'conflict') throw new Error(`다른 프로그램에서 바뀌는 중이라 id를 바꾸지 못했습니다: ${file}`);
   return { id, text: next, hash: result.hash };
+}
+
+/**
+ * 화의 frontmatter `title` 한 줄을 바꾼다 (파일 이름·순서·본문은 그대로).
+ * 읽은 뒤 쓰기 전에 다른 프로그램이 바꿨으면 쓰지 않고 실패한다.
+ */
+export async function retitleChapter(root: string, file: string, title: string): Promise<{ title: string } & ChapterContent> {
+  const { text, hash } = await readChapter(root, file);
+  const next = setChapterTitle(text, title);
+  const result = await writeChapter(root, file, next, hash);
+  if (result.status === 'conflict') throw new Error('다른 프로그램에서 바뀌는 중이라 제목을 바꾸지 못했습니다');
+  return { title: chapterInfo(next, file).title, text: next, hash: result.hash };
 }

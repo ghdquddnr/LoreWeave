@@ -1075,6 +1075,18 @@ button {
   margin: 0;
 }
 
+.editor-toolbar .title-edit {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+}
+
+.editor-toolbar .title-edit input {
+  flex: 1;
+  min-width: 80px;
+}
+
 .ai-panel {
   grid-area: insp;
   border-left: 1px solid var(--lw-line);
