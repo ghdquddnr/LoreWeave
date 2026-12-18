@@ -115,6 +115,13 @@ test('다시 만들기 쓰기가 실패해도(링크 미지원 흉내) 입력은
     assert.equal(await exists(path), false, '원고 파일은 만들어지지 않았다');
     await copyButton(page).waitFor();
 
+    // 2a) 창이 포커스를 잃는 자동 flush(blur)도 실패 안내를 지우지 않고 쓰기를 만들지 않는다
+    await page.evaluate(() => void window.dispatchEvent(new Event('blur')));
+    await page.waitForTimeout(1000);
+    assert.match(await bar(page).innerText(), /저장 실패/, 'blur 뒤에도 실패 안내가 남아 있다');
+    assert.equal(await recreate(page).count(), 0, 'blur가 충돌 안내로 되돌리지 않았다');
+    assert.deepEqual(await counts(app), { nullWrites: before.nullWrites + 1, hashWrites: before.hashWrites }, 'blur 쓰기가 없다');
+
     // 2b) 실패 뒤 계속 입력하고 한글 조합이 끝나도(compositionend) 실패 안내가 저장 대기로 바뀌지 않고, 5초 재시도 시간이 지나도 사라지지 않는다
     await typeAtEnd(' B');
     await page.evaluate(() => document.querySelector('.ProseMirror')!.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })));
@@ -142,6 +149,12 @@ test('다시 만들기 쓰기가 실패해도(링크 미지원 흉내) 입력은
     await recreate(page).click();
     await bar(page).getByText('저장됨', { exact: true }).waitFor({ timeout: 15_000 });
     assert.equal(await readFile(path, 'utf8'), ONE.replace('Alpha text', 'Alpha text A D B'), '최신 본문이 envelope과 함께 만들어졌다');
+
+    // 5) 정상 상태의 blur 저장은 그대로다: 1.5초 자동 저장보다 먼저 blur가 저장한다
+    await typeAtEnd(' Z');
+    await page.evaluate(() => void window.dispatchEvent(new Event('blur')));
+    for (let n = 0; n < 32 && !(await readFile(path, 'utf8')).includes('Alpha text A D B Z'); n++) await page.waitForTimeout(25);
+    assert.equal((await readFile(path, 'utf8')).includes('Alpha text A D B Z'), true, 'blur가 1.5초 자동 저장보다 먼저 저장했다');
   } finally {
     await closeWindow(app);
   }

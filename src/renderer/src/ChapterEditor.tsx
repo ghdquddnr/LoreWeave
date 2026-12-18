@@ -38,7 +38,8 @@ export type Jump = ({ line: number; from: number; to: number; text?: string; pri
 
 export interface ChapterEditorHandle {
   /** 저장할 것이 있으면 저장한다. 끝난 뒤 저장 안 된 변경이 남아 있으면 false */
-  flush(): Promise<boolean>;
+  /** background: 창 포커스를 잃은 자동 flush. 다시 만들기 실패 안내가 떠 있으면 그 안내를 지우지 않으려고 저장하지 않는다 (명시적 저장·이동·종료는 background 없이 부른다) */
+  flush(options?: { background?: boolean }): Promise<boolean>;
   /** 지금 에디터 본문의 줄별 글자 (M2 줄 주소). 아직 열리는 중이면 null */
   lines(): string[] | null;
   /** 이 편집기 인스턴스와 편집 횟수를 합친 표식. 같으면 그 사이 문서가 바뀌지 않았다 (아직 열리는 중이면 null) */
@@ -392,7 +393,7 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
   useImperativeHandle(
     ref,
     () => ({
-      flush: () => saveRef.current(),
+      flush: (options) => (options?.background && recreateFailed.current ? Promise.resolve(false) : saveRef.current()),
       lines: () => (editor ? visibleLines(editor.getJSON() as Doc) : null),
       editId: () => (editor ? `${instanceId}:${version.current}` : null),
       // 편집 가능 여부만 바꾸고 변경 알림(onUpdate)은 내지 않는다
