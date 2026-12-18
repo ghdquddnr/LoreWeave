@@ -124,7 +124,7 @@ test('계획 조회 [다시 시도]를 Space로 실행해 성공하면 확인 �
     await frames(page);
     const opened = await active(page);
     assert.equal(opened.inDialog, true, '정상 확인 창이 포커스를 받는다');
-    await confirm(page).getByText(/최대 \$0\.0234/).waitFor();
+    await confirm(page).getByText(/약 \$0\.0234/).waitFor();
     await page.keyboard.press('Escape');
     await confirm(page).waitFor({ state: 'detached' });
     await frames(page);

@@ -70,6 +70,10 @@ test('이 화 검사: 먼저 분석할 화와 비용을 확인받고, 문제 가
     await confirm.getByText('이 화를 앞 화 2개와 비교할까요?').waitFor();
     await confirm.getByText(/먼저 분석할 화 3개의 본문/).waitFor();
     await confirm.getByText(/001\.md, 002\.md, 003\.md/).waitFor();
+    // 보낼 범위·비용·결과의 한계를 실행 전에 알린다
+    await confirm.getByText(/이 화의 본문 전체와 앞 화 2개에서 뽑은 사실/).waitFor();
+    await confirm.getByText(/예상 비용\s*약 \$[\d.]+ 어림이며 상한이 아니라/).waitFor();
+    await confirm.getByText(/틀린 지적도, 놓치는 오류도 있을 수 있습니다/).waitFor();
     await confirm.getByText('원고가 OpenAI로 전송됩니다.').waitFor();
     const before = fake.requests.length;
     await confirm.getByRole('button', { name: '취소' }).click();
@@ -101,6 +105,19 @@ test('이 화 검사: 먼저 분석할 화와 비용을 확인받고, 문제 가
     await issues.getByText('현재 표시할 결과가 없습니다.').waitFor();
     await issues.getByRole('button', { name: '무시한 결과 1개 보기' }).click();
     await issues.getByText('무시함').waitFor();
+
+    // 모든 화가 분석돼 있어도 검사는 이 화의 본문을 보낸다. 확인 창이 그것을 말해야 한다
+    await page.getByRole('button', { name: '이 화 검사' }).click();
+    const again = page.getByRole('dialog', { name: 'AI 실행 확인' });
+    await again.getByText(/이 화의 본문 전체와 앞 화 2개에서 뽑은 사실/).waitFor();
+    assert.equal(await again.getByText(/먼저 분석할 화/).count(), 0);
+    const sentBefore = fake.requests.length;
+    await again.getByRole('button', { name: '실행', exact: true }).click();
+    // 새 요약(먼저 분석한 화 없음)이 뜨면 요청과 결과 저장이 끝났다
+    await page.getByText(/검사 완료: 문제 가능성 \d+개[^·]*· \$[\d.]+(?!.*먼저 분석한)/).waitFor();
+    const sent = fake.requests.slice(sentBefore).filter((r) => r.path.endsWith('/responses'));
+    assert.equal(sent.length, 1);
+    assert.match(JSON.stringify(sent[0].body), /<chapter n=\\"3\\">.*스물두 살입니다/);
   } finally {
     await closeWindow(app);
   }

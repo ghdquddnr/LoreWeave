@@ -153,7 +153,7 @@ export function SettingsDialog({ appearance, totalCostUsd, hasProject, onClose, 
 
         <h2>AI 설정</h2>
         <p className="muted">
-          AI 분석은 작가가 버튼을 누를 때만, 그 화의 본문을 OpenAI로 보냅니다. 비용은 작가의 OpenAI 계정에 청구됩니다.
+          AI 분석·검사는 작가가 버튼을 누를 때만 원고를 OpenAI로 보냅니다. 보낼 범위는 실행 전에 보여 줍니다. 비용은 작가의 OpenAI 계정에 청구됩니다.
         </p>
 
         {!status ? (

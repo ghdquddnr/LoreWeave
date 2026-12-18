@@ -78,7 +78,7 @@ test('남은 화 분석의 estimate를 기다리는 사이 B화로 옮겨도 A·
     await confirm(page).getByText('화 2개를 분석할까요?').waitFor();
     await confirm(page).getByText(/화 2개의 본문 12,345자/).waitFor();
     await confirm(page).getByText(/001\.md, 002\.md/).waitFor();
-    await confirm(page).getByText(/최대 \$0\.0345/).waitFor();
+    await confirm(page).getByText(/약 \$0\.0345/).waitFor();
     assert.deepEqual((await state()).estimates, first, '화 이동으로 estimate를 다시 요청하지 않았다');
 
     // 취소하면 닫히고 버튼이 다시 활성이며 아무것도 보내지 않는다

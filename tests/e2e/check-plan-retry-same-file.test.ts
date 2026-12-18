@@ -76,12 +76,12 @@ test('같은 화에서 계획 실패 → [다시 시도] 실패 → [다시 시�
     assert.equal(await page.getByText(failText(1)).count(), 0, '이전 오류는 새 시도의 오류로 바뀐다');
     assert.equal(await confirm(page).count(), 0);
 
-    // 3차 성공: 성공한 계획(앞 화 3개, 최대 $0.0234)으로 확인 창이 열리고 지난 오류·다시 시도는 사라진다
+    // 3차 성공: 성공한 계획(앞 화 3개, 약 $0.0234)으로 확인 창이 열리고 지난 오류·다시 시도는 사라진다
     await retryButton(page).first().click();
     await confirm(page).waitFor();
     assert.deepEqual((await state()).plans, ['001.md', '001.md', '001.md']);
     await confirm(page).getByText('이 화를 앞 화 3개와 비교할까요?').waitFor();
-    await confirm(page).getByText(/최대 \$0\.0234/).waitFor();
+    await confirm(page).getByText(/약 \$0\.0234/).waitFor();
     assert.equal(await page.getByText(/합성 계획 실패/).count(), 0);
     assert.equal(await retryButton(page).count(), 0);
 

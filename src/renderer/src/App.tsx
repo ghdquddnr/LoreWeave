@@ -977,7 +977,7 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
             <h2 className="section-label">AI 작업</h2>
             <div ref={setExplorerSlot} />
             <p className="local-note">
-              원고 파일은 이 컴퓨터의 폴더에 저장됩니다. AI는 작가가 버튼을 눌러 동의한 때에만 그 화의 본문을 OpenAI로 보냅니다.
+              원고 파일은 이 컴퓨터의 폴더에 저장됩니다. AI는 작가가 버튼을 눌러 동의한 때에만 원고를 OpenAI로 보냅니다. 보낼 범위는 실행 전에 보여 줍니다.
             </p>
           </section>
         </aside>

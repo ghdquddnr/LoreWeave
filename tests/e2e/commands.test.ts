@@ -227,9 +227,9 @@ test('AI 실행 확인 통합: 도구줄·탐색기·팔레트가 같은 컨트�
     const dd = await dialog.locator('dd').allInnerTexts();
     assert.match(dd[0]!, /화 1개의 본문 [\d,]+자.*002\.md/s, '보낼 범위');
     assert.match(dd[1]!, /gpt-6/, '현재 모델');
-    // 표시된 상한은 main이 계산한 값과 같다 (시안 숫자·임의 값 아님)
+    // 표시된 어림값은 main이 계산한 값과 같다 (시안 숫자·임의 값 아님)
     const estimate = await page.evaluate(() => window.loreweave.ai.estimate(['002.md'], 1));
-    assert.match(dd[2]!, new RegExp(`최대 \\$${estimate.costUsd.toFixed(4).replace('.', '\\.')}`));
+    assert.match(dd[2]!, new RegExp(`약 \\$${estimate.costUsd.toFixed(4).replace('.', '\\.')}`));
     assert.match(dd[0]!, new RegExp(`${estimate.chars.toLocaleString().replace(',', ',?')}자`));
     await page.keyboard.press('Escape'); // Esc도 취소
     await dialog.waitFor({ state: 'detached' });
@@ -250,7 +250,7 @@ test('AI 실행 확인 통합: 도구줄·탐색기·팔레트가 같은 컨트�
     await page.getByRole('button', { name: /^남은 화 분석/ }).click();
     await dialog.waitFor();
     assert.equal(await dialog.getByText('원고가 OpenAI로 전송됩니다.').count(), 0, '두 번째부터는 동의를 다시 묻지 않는다');
-    await dialog.getByText(/예상 비용\s*최대 \$/).waitFor();
+    await dialog.getByText(/예상 비용\s*약 \$/).waitFor();
     await dialog.getByRole('button', { name: '취소' }).click();
     await dialog.waitFor({ state: 'detached' });
     assert.equal(sent(), base + 1, '취소: 추가 전송 0');
@@ -419,7 +419,7 @@ test('부분 실패 → 실패한 화만 다시 분석: 재시도 대상·매번
     assert.equal(await dialog.count(), 1, '연타해도 확인 창은 하나');
     await dialog.getByText('이 화를 분석할까요?').waitFor();
     assert.match(await dialog.locator('dd').first().innerText(), /002\.md/);
-    await dialog.getByText(/예상 비용\s*최대 \$/).waitFor();
+    await dialog.getByText(/예상 비용\s*약 \$/).waitFor();
     assert.equal(await dialog.getByText('원고가 OpenAI로 전송됩니다.').count(), 0, '동의는 이미 저장됐다');
     await dialog.getByRole('button', { name: '취소' }).click();
     await dialog.waitFor({ state: 'detached' });
