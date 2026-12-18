@@ -37,15 +37,20 @@ test('새 창을 열 수 없다', async () => {
 
 test('preload API가 노출되고, 프로젝트를 열기 전에는 파일 요청을 거부한다', async () => {
   const shape = await page.evaluate(() => ({
+    // 새 네임스페이스나 그 안의 새 함수가 노출되면 실패해야 한다
+    namespaces: Object.keys(window.loreweave).sort(),
+    appearance: Object.keys(window.loreweave.appearance).sort(),
     project: Object.keys(window.loreweave.project).sort(),
     chapters: Object.keys(window.loreweave.chapters).sort(),
     app: Object.keys(window.loreweave.app).sort(),
     ai: Object.keys(window.loreweave.ai).sort(),
   }));
   assert.deepEqual(shape, {
+    namespaces: ['ai', 'app', 'appearance', 'chapters', 'project'],
+    appearance: ['bootstrap', 'onSystemDarkChange', 'rendererReady', 'update'],
     project: ['choose', 'reopenLast'],
-    chapters: ['create', 'list', 'onChangedOutside', 'read', 'reissueId', 'search', 'write'],
-    app: ['onBeforeClose', 'replyClose', 'unsavedClose'],
+    chapters: ['create', 'list', 'onChangedOutside', 'read', 'reissueId', 'search', 'setTitle', 'write'],
+    app: ['confirmDiscard', 'onBeforeClose', 'onCloseCancelled', 'replyClose', 'unsavedClose'],
     // 키를 읽어 오는 함수는 없다
     ai: [
       'analysis',
