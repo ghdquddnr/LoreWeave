@@ -152,10 +152,22 @@ test('수락한 [디스크 내용 불러오기]의 읽기가 실패해도: 내 �
     // 4) 다시 고르면 (읽기가 성공하면) 외부 본문으로 교체한다
     await page.getByRole('button', { name: /디스크 내용 불러오기/ }).click();
     await waitUntil('재시도 읽기를 붙잡지 못했다', async () => (await state(app)).held && (await state(app)).postReads === 2);
+    // 확인 읽기를 기다리는 사이 더 쓰면: 읽기가 성공해도 교체하지 않는다 (승인은 물을 때의 글에만 유효하다)
+    await editor(page).getByText('A첫째 본문 MINE', { exact: true }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' X');
+    await editor(page).getByText('A첫째 본문 MINE X', { exact: true }).waitFor();
     await release(app);
+    await page.locator('.conflict').getByText('아무것도 하지 않았습니다', { exact: false }).waitFor();
+    assert.equal(await editor(page).innerText(), 'A첫째 본문 MINE X', '읽는 동안 쓴 글까지 남는다');
+    assert.equal(await page.locator('.conflict').count(), 1, '충돌 유지');
+    assert.deepEqual(await read('001.md'), Buffer.from(EXTERNAL));
+
+    // 5) 그대로일 때 다시 고르면 교체한다
+    await page.getByRole('button', { name: /디스크 내용 불러오기/ }).click();
     await editor(page).getByText('A 외부 본문', { exact: true }).waitFor();
     const recovered = await state(app);
-    assert.equal(recovered.postReads, 2, '시도 1회 = 읽기 1회 (교체한 편집기는 다시 읽지 않는다)');
+    assert.equal(recovered.postReads, 3, '시도 1회 = 읽기 1회 (교체한 편집기는 다시 읽지 않는다)');
     assert.equal(recovered.writes + recovered.creates + recovered.reissues + recovered.ais, 0);
     await list(page).getByRole('button', { name: 'A외부' }).waitFor();
     await page.getByRole('button', { name: '탭 닫기: A외부', exact: true }).waitFor();
@@ -163,7 +175,7 @@ test('수락한 [디스크 내용 불러오기]의 읽기가 실패해도: 내 �
     assert.equal(await page.getByRole('button', { name: '내 것으로 덮어쓰기' }).count(), 0, '충돌 안내가 사라졌다');
     assert.deepEqual(await read('001.md'), Buffer.from(EXTERNAL), '불러오기는 디스크를 바꾸지 않았다');
 
-    // 5) 복구 뒤 실제 입력 → 기존 저장 경로(명시 Ctrl+S: 자동저장 타이머를 막았다)로 원래 id·BOM·CRLF 그대로 저장
+    // 6) 복구 뒤 실제 입력 → 기존 저장 경로(명시 Ctrl+S: 자동저장 타이머를 막았다)로 원래 id·BOM·CRLF 그대로 저장
     await editor(page).click();
     await page.keyboard.press('Control+End');
     await page.keyboard.type(' AFTER');
@@ -177,14 +189,14 @@ test('수락한 [디스크 내용 불러오기]의 읽기가 실패해도: 내 �
     assert.equal(end.creates + end.reissues + end.ais, 0);
     for (const f of ['002.md', '003.md']) assert.deepEqual(await read(f), Buffer.from(files[f]!), `${f} 불변`);
     assert.deepEqual(await readdir(join(dir, 'chapters')), Object.keys(files));
-    assert.deepEqual(asked, [MESSAGE, MESSAGE]);
+    assert.deepEqual(asked, [MESSAGE, MESSAGE, MESSAGE]);
     assert.deepEqual(unexpected, [], '예상하지 않은 확인 창이 없다');
   } finally {
     await release(app).catch(() => {});
     await closeWindow(app);
   }
 
-  // 6) 새 격리 앱 재열기: 저장된 본문과 제목
+  // 7) 새 격리 앱 재열기: 저장된 본문과 제목
   const second = await launch(await tempDir('crrf-reopen-ud'));
   try {
     await stubFolderDialog(second.app, dir);
