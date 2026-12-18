@@ -62,3 +62,47 @@ test('화 제목 저장: 파일 이름은 그대로고 title 줄만 디스크에
   assert.equal(await readFile(path, 'utf8'), doc('\r\n', '새'));
   assert.deepEqual(await readdir(join(dir, 'chapters')), ['001.md']);
 });
+
+test('화 제목: title 키가 둘이거나 알아볼 수 없는 표기면 값이 같거나 비어 있어도 바꾸지 않는다', () => {
+  const refused = [
+    // 첫 줄만 바꾸면 읽은 값이 입력과 같아지는 중복
+    '---\ntitle: old\ntitle: new\n---\nbody\n',
+    '---\ntitle: new\ntitle: new\n---\nbody\n',
+    '---\ntitle:\ntitle: new\n---\nbody\n',
+    '---\ntitle: new\ntitle:\n---\nbody\n',
+    // 따옴표 키·콜론 앞 공백 등: 새 title 줄이나 새 머리말을 덧붙이지 않는다
+    '---\n"title": old\n---\nbody\n',
+    "---\n'title': old\nid: a\n---\nbody\n",
+    '---\ntitle: a\n"title": b\n---\nbody\n',
+    '---\n"ti\\x74le": old\n---\nbody\n',
+    '---\ntitle : old\nid: a\n---\nbody\n',
+    '---\nid: a\ntitle : old\n---\nbody\n',
+    '---\ntitle:old\nid: a\n---\nbody\n',
+    '---\n{title: old}\nid: a\n---\nbody\n',
+    '---\n? title\n: old\nid: a\n---\nbody\n',
+    '---\n!!str title: old\nid: a\n---\nbody\n',
+    '--- \ntitle: old\n---\nbody\n',
+    // 한 줄만 바꾸면 뜻이 달라지거나 잃는 값
+    '---\ntitle: &t old\nalias: *t\n---\nbody\n',
+    '---\ntitle: old # 메모\n---\nbody\n',
+    "---\ntitle: 'old' # 메모\n---\nbody\n",
+    '---\ntitle: "old\n---\nbody\n',
+    '---\ntitle: [a, b]\n---\nbody\n',
+    '---\ntitle:\n# 메모\n  - a\n---\nbody\n',
+  ];
+  for (const raw of refused) assert.throws(() => setChapterTitle(raw, 'new'), /머리말/, JSON.stringify(raw));
+  // 들여쓴(다른 키 아래의) title은 다른 값이다
+  assert.equal(setChapterTitle('---\nmeta:\n  title: 안\ntitle: a\n---\n본문\n', 'b'), '---\nmeta:\n  title: 안\ntitle: b\n---\n본문\n');
+  // 머리말이 아닌 `---`(장면 구분선) 본문은 그대로 두고 앞에 머리말을 만든다
+  assert.equal(setChapterTitle('---\n장면\n---\n본문\n', 'b'), '---\ntitle: b\n---\n---\n장면\n---\n본문\n');
+});
+
+test('화 제목: YAML이 null·불리언·숫자·날짜로 읽을 값은 따옴표로 감싸 문자열로 남긴다', () => {
+  const raw = '---\ntitle: a\n---\n본문\n';
+  for (const title of ['null', 'Null', '~', 'true', 'FALSE', 'yes', 'No', 'on', 'off', 'y', '12', '-3', '+1.5', '.5', '1e3', '0x1F', '0o17', '1_000', '1:30', '.inf', '-.Inf', '.NaN', '2026-12-19', '2026-12-19 10:00', '=', '<<']) {
+    const next = setChapterTitle(raw, title);
+    assert.equal(next, `---\ntitle: '${title}'\n---\n본문\n`, title);
+    assert.equal(chapterInfo(next, '001.md').title, title);
+  }
+  for (const title of ['1화', '100일째', 'null의 밤', 'yes맨', '1.2.3']) assert.equal(setChapterTitle(raw, title), `---\ntitle: ${title}\n---\n본문\n`, title);
+});
