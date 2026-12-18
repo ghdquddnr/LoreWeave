@@ -22,7 +22,8 @@ export type SaveStatus =
   | { kind: 'saved' }
   | { kind: 'unsaved' }
   | { kind: 'saving' }
-  | { kind: 'error'; message: string }
+  /** recreate: [내 것으로 다시 만들기]의 쓰기가 실패했다 ([다시 저장]은 삭제·이름 변경 안내로 돌아간다) */
+  | { kind: 'error'; message: string; recreate?: boolean }
   | { kind: 'conflict'; diskHash: string | null };
 
 /**
@@ -347,7 +348,9 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
       }
       if ((auto || background) && recreateFailed.current) return false;
       const editor = editorRef.current;
-      if (!editor || (version.current === savedVersion.current && expected === undefined)) return true;
+      // 지워지거나 이름이 바뀐 화(충돌)와 다시 만들기 실패는 고친 것이 없어도 화면의 글이 그 파일에 없다: 저장됨으로 답해 조용히 버리게 하지 않는다
+      const offDisk = status.current.kind === 'conflict' || recreateFailed.current;
+      if (!editor || (version.current === savedVersion.current && expected === undefined && !offDisk)) return true;
       if (status.current.kind === 'conflict' && expected === undefined) return false;
       if (timer.current) clearTimeout(timer.current);
 
@@ -390,7 +393,7 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
           return clean;
         } catch (e) {
           if (conflictSeq.current !== seq) return false;
-          report({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
+          report({ kind: 'error', message: e instanceof Error ? e.message : String(e), recreate: expected === null });
           // [내 것으로 다시 만들기]가 실패했을 때는 자동 재시도를 걸지 않는다: 재시도는 이미 없는 파일의 옛 해시로 쓰므로 충돌 안내로 되돌아가 실패 사유가 몇 초 만에 사라진다.
           // 사용자는 저장 실패 안내의 [다시 저장]·[본문 복사]를 쓰고, 다시 시도하려면 충돌 안내로 돌아온 뒤 [내 것으로 다시 만들기]를 누른다
           if (expected !== null) schedule(RETRY_DELAY_MS);
