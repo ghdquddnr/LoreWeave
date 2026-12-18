@@ -373,7 +373,8 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
   );
 
   useEffect(() => {
-    const onBlur = () => void editor.current?.flush();
+    // 창 포커스를 잃은 자동 저장: 다시 만들기 실패 안내가 있으면 저장하지 않는다 (다른 앱에 본문을 복사하러 가는 순간 실패 사유가 사라지지 않게)
+    const onBlur = () => void editor.current?.flush({ background: true });
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         // IME 소유 키(isComposing, 또는 keyCode 229)는 가로채지 않는다: 조합 중인 글자를 두고 명시적 저장(flush)을 하지 않고 preventDefault도 하지 않는다 (검색·팔레트 단축키와 같은 보호)

@@ -38,7 +38,8 @@ export type Jump = ({ line: number; from: number; to: number; text?: string; pri
 
 export interface ChapterEditorHandle {
   /** 저장할 것이 있으면 저장한다. 끝난 뒤 저장 안 된 변경이 남아 있으면 false */
-  flush(): Promise<boolean>;
+  /** background: 창 포커스를 잃은 자동 flush. 다시 만들기 실패 안내가 떠 있으면 그 안내를 지우지 않으려고 저장하지 않는다 (명시적 저장·이동·종료는 background 없이 부른다) */
+  flush(options?: { background?: boolean }): Promise<boolean>;
   /** 지금 에디터 본문의 줄별 글자 (M2 줄 주소). 아직 열리는 중이면 null */
   lines(): string[] | null;
   /** 이 편집기 인스턴스와 편집 횟수를 합친 표식. 같으면 그 사이 문서가 바뀌지 않았다 (아직 열리는 중이면 null) */
@@ -221,12 +222,18 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
   // 에디터 콜백과 타이머가 최신 상태를 보도록 ref에도 둔다
   const status = useRef<SaveStatus>({ kind: 'saved' });
   const [conflict, setConflict] = useState<{ diskHash: string | null } | null>(null);
+  /**
+   * [내 것으로 다시 만들기]가 실패한 상태: 자동 저장·자동 재시도는 이미 없는 파일의 옛 해시로 쓰므로 충돌 안내로 되돌아가 실패 사유를 지운다.
+   * 이 동안 입력·조합·대기 중이던 자동 저장은 실패 안내를 바꾸지 않고(본문은 편집기에 그대로 있다), 명시적 저장(Ctrl+S·[다시 저장]·화 이동)과 바깥 변경 충돌이 오면 풀린다
+   */
+  const recreateFailed = useRef(false);
   /** 충돌 안내의 [차이 보기]: 내 화면과 디스크를 읽기 전용으로 비교한다 */
   const [comparing, setComparing] = useState(false);
 
   const report = useCallback(
     (next: SaveStatus, changesOnReopen: number | null = null) => {
       status.current = next;
+      if (next.kind !== 'error') recreateFailed.current = false;
       setConflict(next.kind === 'conflict' ? { diskHash: next.diskHash } : null);
       if (next.kind !== 'conflict') setComparing(false);
       onStatus(next, changesOnReopen);
@@ -251,13 +258,16 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
 
   /** expected: 덮어쓰기를 고른 경우 디스크의 해시. auto: 자동저장·재시도 타이머가 부른 저장 (명시적 flush는 아니다) */
   const save = useCallback(
-    async (expected?: string | null, auto = false): Promise<boolean> => {
+    async (expected?: string | null, auto = false, background = false): Promise<boolean> => {
       if (saving.current) {
         await saving.current;
         // 자동저장은 기존 쓰기를 기다리는 사이 조합이 시작됐다면 새 미확정 스냅샷을 쓰지 않는다 (compositionend가 다시 건다). 명시적 flush는 기존대로 대기 뒤 최신 본문을 저장한다
         if (auto && isComposing()) return false;
-        return saveRef.current(expected, auto);
+        // 기다리던 쓰기가 다시 만들기 실패로 끝났다면, 자동 저장·창 포커스를 잃은 자동 flush는 그 실패 안내를 지우지 않는다 (명시적 flush는 그대로 저장한다)
+        if ((auto || background) && recreateFailed.current) return false;
+        return saveRef.current(expected, auto, background);
       }
+      if ((auto || background) && recreateFailed.current) return false;
       const editor = editorRef.current;
       if (!editor || (version.current === savedVersion.current && expected === undefined)) return true;
       if (status.current.kind === 'conflict' && expected === undefined) return false;
@@ -303,7 +313,10 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
         } catch (e) {
           if (conflictSeq.current !== seq) return false;
           report({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
-          schedule(RETRY_DELAY_MS);
+          // [내 것으로 다시 만들기]가 실패했을 때는 자동 재시도를 걸지 않는다: 재시도는 이미 없는 파일의 옛 해시로 쓰므로 충돌 안내로 되돌아가 실패 사유가 몇 초 만에 사라진다.
+          // 사용자는 저장 실패 안내의 [다시 저장]·[본문 복사]를 쓰고, 다시 시도하려면 충돌 안내로 돌아온 뒤 [내 것으로 다시 만들기]를 누른다
+          if (expected !== null) schedule(RETRY_DELAY_MS);
+          else recreateFailed.current = true;
           return false;
         }
       })();
@@ -371,6 +384,8 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
       if (marksRef.current.length > 0) scheduleMarks();
       version.current++;
       if (status.current.kind === 'conflict') return;
+      // 다시 만들기 실패 뒤의 입력: 최신 본문은 편집기에 있고 실패 안내·[본문 복사]·[다시 저장]을 그대로 둔다 (자동 저장은 걸지 않는다)
+      if (recreateFailed.current) return;
       report({ kind: 'unsaved' });
       schedule(AUTOSAVE_DELAY_MS);
     },
@@ -380,7 +395,7 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
   useImperativeHandle(
     ref,
     () => ({
-      flush: () => saveRef.current(),
+      flush: (options) => saveRef.current(undefined, false, options?.background === true),
       lines: () => (editor ? visibleLines(editor.getJSON() as Doc) : null),
       editId: () => (editor ? `${instanceId}:${version.current}` : null),
       // 편집 가능 여부만 바꾸고 변경 알림(onUpdate)은 내지 않는다
@@ -399,7 +414,7 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
     if (!editor || editor.isDestroyed) return;
     const dom = editor.view.dom;
     const onEnd = () => {
-      if (status.current.kind === 'conflict' || version.current === savedVersion.current) return;
+      if (status.current.kind === 'conflict' || recreateFailed.current || version.current === savedVersion.current) return;
       schedule(status.current.kind === 'error' ? RETRY_DELAY_MS : AUTOSAVE_DELAY_MS);
     };
     dom.addEventListener('compositionend', onEnd);

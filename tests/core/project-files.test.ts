@@ -139,3 +139,41 @@ test('쓰기(해시 기반 일반 저장)는 그대로: 기대 해시가 맞으�
   assert.equal(await readFile(chapter('001.md'), 'utf8'), '수정\n');
   assert.deepEqual(await readdir(join(root, 'chapters')), ['001.md']);
 });
+
+const linkFailure = (code: string) => async () => {
+  throw Object.assign(new Error(`${code}: link failed (synthetic)`), { code });
+};
+
+for (const code of ['ENOTSUP', 'EOPNOTSUPP', 'EINVAL', 'EXDEV']) {
+  test(`쓰기(null) 링크 미지원 (${code}, 결함 주입): 원고를 만들지 않고 사용자가 읽을 수 있는 오류로 끝나며 임시 파일을 남기지 않는다`, async () => {
+    await writeFile(chapter('002.md'), '이웃\n');
+    let attempts = 0;
+    await assert.rejects(
+      writeChapter(root, '001.md', '복구 본문\n', null, {
+        link: async () => {
+          attempts++;
+          return linkFailure(code)();
+        },
+      }),
+      (e: Error) => /안전하게 새로 만들 수 없어 저장하지 않았습니다/.test(e.message) && e.message.includes('[본문 복사]') && e.message.includes(code),
+    );
+    assert.equal(attempts, 1, '재시도하지 않는 코드는 한 번만 시도한다 (이름 바꾸기로 물러서지도 않는다)');
+    assert.deepEqual((await readdir(join(root, 'chapters'))).sort(), ['002.md'], '화 파일도 임시 파일도 없다');
+    assert.equal(await readFile(chapter('002.md'), 'utf8'), '이웃\n');
+  });
+}
+
+test('쓰기(null) 링크 거부 (EPERM, 결함 주입): 재시도 한도 뒤에도 원고를 만들지 않고 같은 안내로 끝난다', async () => {
+  let attempts = 0;
+  await assert.rejects(
+    writeChapter(root, '001.md', '복구 본문\n', null, { link: async () => (attempts++, linkFailure('EPERM')()) }),
+    (e: Error) => /안전하게 새로 만들 수 없어 저장하지 않았습니다/.test(e.message),
+  );
+  assert.equal(attempts, 6, '재시도 코드는 한도(6번)까지 시도한 뒤 끝난다');
+  assert.deepEqual(await readdir(join(root, 'chapters')), []);
+});
+
+test('쓰기(null) 링크 실패가 디스크 가득 참(ENOSPC)이면 미지원 안내로 바꾸지 않고 원래 오류를 그대로 던진다', async () => {
+  await assert.rejects(writeChapter(root, '001.md', 'x\n', null, { link: linkFailure('ENOSPC') }), (e: Error) => /ENOSPC/.test(e.message) && !/하드 링크/.test(e.message));
+  assert.deepEqual(await readdir(join(root, 'chapters')), []);
+});
