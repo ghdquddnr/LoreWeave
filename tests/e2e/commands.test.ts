@@ -408,7 +408,7 @@ test('부분 실패 → 실패한 화만 다시 분석: 재시도 대상·매번
     await page.keyboard.press('Enter');
     await page.waitForTimeout(300);
     assert.equal(await dialog.count(), 0, '동의 저장 중 팔레트 명령도 새 확인 창을 열지 못한다');
-    await page.getByText(/화 3개 분석/).waitFor({ timeout: 30_000 }); // 시도한 화 3개 (그중 002 하나 실패)
+    await page.getByText(/화 2개 분석/).waitFor({ timeout: 30_000 }); // 저장한 화 2개 (3개 중 002 실패)
     await page.getByText(/실패 002\.md/).waitFor();
     assert.equal(proxy.state.count, 3, '화 3개에 요청 3번 (중복 없음)');
 
@@ -520,7 +520,7 @@ const hookAi = (app: ElectronApplication) =>
     ipcMain.removeHandler('ai:analyze');
     ipcMain.handle('ai:analyze', async (_e: unknown, ...args: unknown[]) => {
       g.hooks.analyzeCalls.push(args);
-      return { total: 1, done: 1, failed: [], costUsd: 0, stopped: null };
+      return { total: 1, done: 1, saved: 1, unanswered: 0, failed: [], costUsd: 0, stopped: null };
     });
   });
 const hookState = (app: ElectronApplication) =>

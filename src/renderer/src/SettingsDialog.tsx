@@ -281,6 +281,7 @@ export function SettingsDialog({ appearance, totalCostUsd, hasProject, onClose, 
           이 프로젝트에서 AI에 쓴 비용:{' '}
           {!hasProject ? '원고 폴더를 열면 볼 수 있습니다' : totalCostUsd === null ? '아직 확인하지 못했습니다' : `$${totalCostUsd.toFixed(4)}`}
         </p>
+        <p className="muted">응답을 받은 요청의 토큰 수로 계산한 어림입니다. 취소했거나 응답 없이 끝난 요청은 빠지므로, 청구액은 OpenAI에서 확인하세요.</p>
         <div className="row end">
           <button type="button" onClick={onClose}>
             닫기

@@ -59,7 +59,7 @@ test('분석: 인용이 본문에 있는 사실만 줄 주소와 함께 저장�
   const before = await readFile(join(root, 'chapters', '001.md'));
   const client = fakeClient(() => extraction('둘 다 스무 살이었다.'));
   const progress = await analyzeChapters(['001.md'], options(client));
-  assert.deepEqual({ ...progress, costUsd: progress.costUsd.toFixed(5) }, { total: 1, done: 1, failed: [], costUsd: '0.00062', stopped: null });
+  assert.deepEqual({ ...progress, costUsd: progress.costUsd.toFixed(5) }, { total: 1, done: 1, saved: 1, unanswered: 0, failed: [], costUsd: '0.00062', stopped: null });
   assert.match(client.calls[0]!.user, /^<chapter n="1">\n1화\. 입학\n/);
   const saved = store!.analysis('001.md')!;
   assert.equal(saved.droppedQuotes, 1);

@@ -38,7 +38,7 @@ export function defaultClientError(e: NodeJS.ErrnoException, socket: Socket): vo
   socket.destroy(e);
 }
 
-/** reply: Responses API 호출마다 돌려줄 추출 결과 (JSON으로 직렬화해 output_text에 넣는다) */
+/** reply: Responses API 호출마다 돌려줄 추출 결과 (JSON으로 직렬화해 output_text에 넣는다). 끝나지 않는 Promise면 응답을 붙잡는다 */
 export async function startFakeOpenAi(reply: (user: string) => unknown): Promise<FakeOpenAi> {
   const requests: FakeRequest[] = [];
   const server: Server = createServer(async (req, res) => {
@@ -48,6 +48,7 @@ export async function startFakeOpenAi(reply: (user: string) => unknown): Promise
     res.setHeader('content-type', 'application/json');
     if (req.url?.endsWith('/responses')) {
       const user = body?.input?.find((m) => m.role === 'user')?.content ?? '';
+      const text = JSON.stringify(await reply(user));
       res.end(
         JSON.stringify({
           id: 'resp_fake',
@@ -61,7 +62,7 @@ export async function startFakeOpenAi(reply: (user: string) => unknown): Promise
               id: 'msg_fake',
               role: 'assistant',
               status: 'completed',
-              content: [{ type: 'output_text', text: JSON.stringify(reply(user)), annotations: [] }],
+              content: [{ type: 'output_text', text, annotations: [] }],
             },
           ],
           usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 800, total_tokens: 1800 },

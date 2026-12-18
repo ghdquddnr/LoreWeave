@@ -24,7 +24,7 @@ import {
 } from '../core/ai/detection.ts';
 import { mergeFindings, quoteKey, verifyFindings, type PriorLines } from '../core/ai/verify.ts';
 import { chapterNumber } from '../core/project/chapters.ts';
-import { toAiError, type AiClient } from './ai-client.ts';
+import { REJECTED_KINDS, toAiError, type AiClient } from './ai-client.ts';
 import type { AiStore } from './ai-db.ts';
 import { analysisStates, analyzeChapters, chapterLines, estimate, type AnalysisState, type AnalyzeProgress } from './analyzer.ts';
 import { chapterFileNames, chapterHash } from './project-files.ts';
@@ -127,6 +127,8 @@ export interface CheckOutcome {
   dropped: number;
   /** 분석과 검사에 쓴 비용 */
   costUsd: number;
+  /** 분석·검사에서 보냈지만 응답(사용량)을 받지 못한 요청. costUsd에 없다 */
+  unanswered: number;
   /** 검사하지 못했으면 그 이유 */
   stopped: string | null;
 }
@@ -189,7 +191,7 @@ const BATCH_CONCURRENCY = 2;
 
 export async function checkChapter(file: string, o: CheckOptions): Promise<CheckOutcome> {
   const now = o.now ?? (() => new Date());
-  const outcome: CheckOutcome = { analysis: null, checked: false, findings: 0, lowConfidence: 0, dropped: 0, costUsd: 0, stopped: null };
+  const outcome: CheckOutcome = { analysis: null, checked: false, findings: 0, lowConfidence: 0, dropped: 0, costUsd: 0, unanswered: 0, stopped: null };
   const stop = (reason: string) => ({ ...outcome, stopped: reason });
 
   const plan = await planCheck(o.root, o.store, file, o.model);
@@ -197,6 +199,7 @@ export async function checkChapter(file: string, o: CheckOptions): Promise<Check
     const progress = await analyzeChapters(plan.analyze, o);
     outcome.analysis = progress;
     outcome.costUsd += progress.costUsd;
+    outcome.unanswered += progress.unanswered;
     if (progress.stopped) return stop(progress.stopped);
     if (progress.failed.length) return stop(`분석하지 못한 화가 있어 검사하지 않았습니다: ${progress.failed.map((f) => f.file).join(', ')}`);
   }
@@ -206,7 +209,8 @@ export async function checkChapter(file: string, o: CheckOptions): Promise<Check
   if (typeof prepared === 'string') return stop(prepared);
   const result = await runPreparedCheck(prepared, o);
   outcome.costUsd += result.costUsd;
-  return result.stopped ? stop(result.stopped) : { ...outcome, ...result, costUsd: outcome.costUsd };
+  outcome.unanswered += result.unanswered;
+  return result.stopped ? stop(result.stopped) : { ...outcome, ...result, costUsd: outcome.costUsd, unanswered: outcome.unanswered };
 }
 
 /** 만들어 둔 검사 요청을 보내고 결과를 확인·저장한다. 묶음 하나라도 실패하면 저장하지 않는다 */
@@ -230,13 +234,13 @@ export async function changedFile(root: string, prepared: Pick<PreparedCheck, 'f
 export async function runPreparedCheck(
   prepared: PreparedCheck,
   o: CheckOptions,
-): Promise<Pick<CheckOutcome, 'checked' | 'findings' | 'lowConfidence' | 'dropped' | 'costUsd' | 'stopped'>> {
+): Promise<Pick<CheckOutcome, 'checked' | 'findings' | 'lowConfidence' | 'dropped' | 'costUsd' | 'unanswered' | 'stopped'>> {
   const now = o.now ?? (() => new Date());
   const { file, target, priors, inputs, facts } = prepared;
   const prompt = o.prompt ?? { system: DETECT_SYSTEM, version: DETECT_PROMPT_VERSION };
   // 보내기 전: 준비한 뒤 원고가 바뀌었으면 보내지 않는다
-  if (await changedFile(o.root, prepared)) return { checked: false, findings: 0, lowConfidence: 0, dropped: 0, costUsd: 0, stopped: CHANGED_BEFORE_SEND };
-  const outcome = { checked: false, findings: 0, lowConfidence: 0, dropped: 0, costUsd: 0, stopped: null as string | null };
+  if (await changedFile(o.root, prepared)) return { checked: false, findings: 0, lowConfidence: 0, dropped: 0, costUsd: 0, unanswered: 0, stopped: CHANGED_BEFORE_SEND };
+  const outcome = { checked: false, findings: 0, lowConfidence: 0, dropped: 0, costUsd: 0, unanswered: 0, stopped: null as string | null };
 
   /** 묶음 하나를 검사한다. 실패하면 그 이유를 돌려준다 */
   const detect = async (user: string): Promise<{ findings: Finding[]; modelVersion: string } | string> => {
@@ -265,7 +269,7 @@ export async function runPreparedCheck(
         outcome.costUsd += cost;
         checkCost += cost;
         o.store.logCall({ at: now().toISOString(), file, model: o.model, ok: false, usage, costUsd: cost, latencyMs: Math.round(performance.now() - started), kind: 'check' });
-      }
+      } else if (!REJECTED_KINDS.has(toAiError(e).kind)) outcome.unanswered++;
       return o.signal.aborted ? '취소했습니다' : toAiError(e).message;
     }
   };

@@ -38,6 +38,9 @@ export class AiError extends Error {
   }
 }
 
+/** 요청을 받아들이지 않은 오류(키·모델·한도). 나머지 화도 실패할 것이므로 멈추고, 처리 전에 거절돼 '응답 없는 요청'으로도 세지 않는다 */
+export const REJECTED_KINDS = new Set<AiError['kind']>(['auth', 'model', 'rate-limit']);
+
 const REQUEST_TIMEOUT_MS = 120_000;
 export const MAX_OUTPUT_TOKENS = 16_000;
 

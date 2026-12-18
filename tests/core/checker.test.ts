@@ -135,6 +135,12 @@ test('검사 호출이 실패하면 저장하지 않고 이유를 알린다', as
     throw new AiError('API 키가 올바르지 않습니다.', 'auth');
   })));
   assert.equal(keyProblem.stopped, 'API 키가 올바르지 않습니다.');
+  // 응답 없이 끝난 요청만 센다: 형식 오류(응답 받음)·키 거절은 아니다
+  assert.deepEqual([outcome.unanswered, keyProblem.unanswered], [0, 0]);
+  const lost = await checkChapter('003.md', options(fakeClient(() => {
+    throw new AiError('OpenAI에 연결할 수 없습니다.', 'network');
+  })));
+  assert.equal(lost.unanswered, 1);
 });
 
 test('무시: 다시 검사해도 같은 문장의 결과는 숨고, 문장을 고치면 다시 보인다', async () => {

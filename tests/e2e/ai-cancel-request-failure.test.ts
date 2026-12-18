@@ -58,7 +58,7 @@ async function start(prefix: string, cancelOutcomes: string[]) {
     handlers.set('ai:analyze', async () => {
       x.g.analyzes++;
       await new Promise<void>((resolve) => (x.g.analyzeRelease = resolve));
-      return { total: 1, done: 1, failed: [], costUsd: 0.01, stopped: null };
+      return { total: 1, done: 1, saved: 1, unanswered: 0, failed: [], costUsd: 0.01, stopped: null };
     });
     handlers.set('ai:cancel', async () => {
       x.g.cancels++;
