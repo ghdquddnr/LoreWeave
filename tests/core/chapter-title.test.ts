@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { chapterInfo, setChapterTitle } from '../../src/core/project/chapters.ts';
+import { chapterInfo, readFrontmatterFields, setChapterTitle } from '../../src/core/project/chapters.ts';
 import { retitleChapter } from '../../src/main/project-files.ts';
 
 const BOM = '\uFEFF';
@@ -111,4 +111,14 @@ test('화 제목: 이미 따옴표로 감싼 제목도 다시 바꾼다', () => 
   const raw = (value: string) => `---\ntitle: ${value}\n---\n본문\n`;
   assert.equal(setChapterTitle(setChapterTitle(raw('a'), '1화: 문'), '끝'), raw('끝'));
   for (const value of ["'''그날'''", '"a \\"b\\""', "'null'", "'문 #2'"]) assert.equal(setChapterTitle(raw(value), '끝'), raw('끝'), value);
+});
+
+test("frontmatter 읽기: 작은따옴표의 ''는 title에서만 한 글자로 읽고, id 등 다른 필드는 기존 해석을 유지한다", () => {
+  const raw = "---\nid: 'a''b'\ntitle: 'c''d'\npov: 'e''f'\n---\n본문\n";
+  assert.deepEqual(readFrontmatterFields("---\nid: 'a''b'\ntitle: 'c''d'\npov: 'e''f'\n---\n"), { id: "a''b", title: "c'd", pov: "e''f" });
+  assert.deepEqual(chapterInfo(raw, '001.md'), { id: "a''b", title: "c'd" });
+  // 제목을 바꿔도 id의 해석과 원문은 그대로다
+  const next = setChapterTitle(raw, "'그날'");
+  assert.equal(next, "---\nid: 'a''b'\ntitle: '''그날'''\npov: 'e''f'\n---\n본문\n");
+  assert.deepEqual(chapterInfo(next, '001.md'), { id: "a''b", title: "'그날'" });
 });

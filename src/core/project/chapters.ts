@@ -43,8 +43,9 @@ export function readFrontmatterFields(frontmatter: string | null): Record<string
     const m = /^([^\s#:-][^\s:]*):\s*(.*)$/.exec(line);
     if (!m || m[2] === '') continue;
     const quoted = /^(['"])(.*)\1$/.exec(m[2]!);
-    // 작은따옴표 안의 ''는 YAML에서 작은따옴표 한 글자다
-    fields[m[1]!] = !quoted ? m[2]! : quoted[1] === "'" ? quoted[2]!.replaceAll("''", "'") : quoted[2]!;
+    // 작은따옴표 안의 ''를 한 글자로 읽는 것은 title뿐이다: id 등은 기존 원고의 값(중복 판정·색인·AI 연결)이 달라지지 않게 따옴표만 뗀다
+    const value = quoted ? quoted[2]! : m[2]!;
+    fields[m[1]!] = m[1] === 'title' && quoted?.[1] === "'" ? value.replaceAll("''", "'") : value;
   }
   return fields;
 }
