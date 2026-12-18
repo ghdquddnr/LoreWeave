@@ -107,3 +107,98 @@ test('충돌 해결 확인: 기본값은 머무르기, 확인 중 글·디스크
     await closeWindow(app);
   }
 });
+
+test('불러오기 승인 시 감시 알림이 늦어도: 디스크를 읽어 확인하기 전에는 글·undo·충돌을 버리지 않고, 모르는 확인 종류는 거절한다', { timeout: 120_000 }, async () => {
+  const dir = await tempDir('confirm-lag');
+  await mkdir(join(dir, 'chapters'));
+  const path = join(dir, 'chapters', '001.md');
+  await writeFile(path, doc('Alpha text'));
+  const { app, page } = await launchIsolated('confirm-lag-ud');
+  try {
+    await app.evaluate(({ ipcMain, dialog, BrowserWindow }) => {
+      const g = globalThis as unknown as Stub & { drop: boolean; dropped: number };
+      (ipcMain as unknown as { _invokeHandlers: Map<string, unknown> })._invokeHandlers.set('app:confirm-discard', g.realConfirmDiscard);
+      g.asked = [];
+      g.answers = [];
+      dialog.showMessageBox = ((_win: unknown, options: Asked) => {
+        g.asked.push(options);
+        return new Promise((resolve) => g.answers.push((response) => resolve({ response, checkboxChecked: false })));
+      }) as unknown as typeof dialog.showMessageBox;
+      // 감시 알림을 renderer에 보내지 않는 것으로 늦은 전달을 흉내 낸다
+      const contents = BrowserWindow.getAllWindows()[0]!.webContents;
+      const send = contents.send.bind(contents);
+      g.drop = false;
+      g.dropped = 0;
+      contents.send = (channel: string, ...args: unknown[]) => {
+        if (g.drop && channel === 'chapter:changed-outside') g.dropped++;
+        else send(channel, ...args);
+      };
+    });
+    const asked = () => app.evaluate(() => (globalThis as unknown as Stub).asked.length);
+    const dropped = () => app.evaluate(() => (globalThis as unknown as { dropped: number }).dropped);
+    const accept = async (n: number) => {
+      for (let i = 0; (await asked()) <= n && i < 100; i++) await page.waitForTimeout(50);
+      await app.evaluate((_e, i) => (globalThis as unknown as Stub).answers[i]!(0), n);
+    };
+    const waitDropped = async (more: number) => {
+      for (let i = 0; (await dropped()) <= more && i < 200; i++) await page.waitForTimeout(50);
+      assert.ok((await dropped()) > more, '감시 알림을 붙잡았다');
+    };
+
+    assert.equal(await page.evaluate(() => window.loreweave.app.confirmDiscard('x', 'toString' as never)), false, '모르는 종류는 false');
+    assert.equal(await asked(), 0, '확인창도 띄우지 않는다');
+
+    await stubFolderDialog(app, dir);
+    await page.getByRole('button', { name: '원고 폴더 열기', exact: true }).click();
+    await page.getByRole('navigation', { name: '화 목록' }).getByRole('button', { name: 'AAA' }).click();
+    const editor = page.locator('.ProseMirror');
+    const banner = page.locator('.conflict');
+    const voided = banner.getByText('아무것도 하지 않았습니다', { exact: false });
+    const reload = page.getByRole('button', { name: /디스크 내용 불러오기/ });
+    await editor.getByText('Alpha text', { exact: true }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' MINE');
+    await writeFile(path, doc('Outside'));
+    await reload.waitFor({ timeout: 15_000 });
+    /** 글과 실행 취소가 남아 있다 */
+    const kept = async () => {
+      assert.equal(await editor.innerText(), 'Alpha text MINE');
+      await editor.getByText('Alpha text MINE', { exact: true }).click();
+      await page.keyboard.press('Control+z');
+      await editor.getByText('Alpha text', { exact: true }).waitFor();
+      await page.keyboard.press('Control+y');
+      await editor.getByText('Alpha text MINE', { exact: true }).waitFor();
+      assert.equal(await banner.count(), 1, '충돌 유지');
+    };
+
+    // 1) 확인창 동안 삭제, 알림 없음: 읽기 실패
+    await app.evaluate(() => void ((globalThis as unknown as { drop: boolean }).drop = true));
+    await reload.click();
+    await rm(path);
+    await waitDropped(0);
+    await accept(0);
+    await voided.waitFor();
+    assert.equal(await page.getByRole('button', { name: '내 것으로 덮어쓰기' }).count(), 1, 'renderer는 삭제를 아직 모른다');
+    await kept();
+
+    // 2) 다른 내용으로 다시 생김, 알림 없음: 해시 불일치
+    const before = await dropped();
+    await writeFile(path, doc('Outside newer'));
+    await waitDropped(before);
+    await reload.click();
+    await accept(1);
+    await voided.waitFor();
+    await kept();
+    assert.equal(await readFile(path, 'utf8'), doc('Outside newer'));
+
+    // 3) 읽은 내용을 대상으로 다시 고르면 정상으로 불러온다
+    await reload.click();
+    await accept(2);
+    await editor.getByText('Outside newer', { exact: true }).waitFor();
+    await banner.waitFor({ state: 'detached' });
+    await page.getByRole('status').getByText('저장됨', { exact: true }).waitFor();
+    assert.equal(await readFile(path, 'utf8'), doc('Outside newer'));
+  } finally {
+    await closeWindow(app);
+  }
+});

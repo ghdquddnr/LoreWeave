@@ -367,7 +367,7 @@ export function registerIpc(): void {
   // 이동·충돌 해결의 파괴적 확인. renderer의 window.confirm은 기본 버튼이 승인(OK)이라 Enter 한 번에 글이나 외부 수정이 사라졌다
   ipcMain.handle(CHANNELS.confirmDiscard, async (event, message: string, kind: DiscardKind) => {
     const win = BrowserWindow.fromWebContents(event.sender);
-    if (!win) return false;
+    if (!win || !Object.hasOwn(DISCARD_DIALOGS, kind)) return false; // 모르는 종류는 묻지 않고 버리지 않는다
     const { title, action, detail } = DISCARD_DIALOGS[kind];
     try {
       const { response } = await dialog.showMessageBox(win, {
