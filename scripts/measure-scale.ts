@@ -15,7 +15,7 @@ import { AiStore } from '../src/main/ai-db.ts';
 import { analysisStates, analyzeChapters, chapterLines, estimate } from '../src/main/analyzer.ts';
 import { checkChapter } from '../src/main/checker.ts';
 import { toPredictions } from './export-predictions.ts';
-import { withBudget, type BudgetClient } from './lib/budget.ts';
+import { unknownNote, withBudget, type BudgetClient } from './lib/budget.ts';
 import { chapterFile, ORIGINAL_CHAPTERS, originalPosition, TOTAL_CHAPTERS } from './lib/long-benchmark.ts';
 import { runWithStoredKey } from './lib/stored-key.ts';
 import { unpackLongBenchmark } from './unpack-long-benchmark.ts';
@@ -71,12 +71,14 @@ async function measure(base: string, work: string, name: string, ai: BudgetClien
   cpSync(base, dir, { recursive: true });
   const store = AiStore.open(dir);
   const lines: string[] = [];
+  let unpriced = 0;
   try {
     for (const file of targets()) {
       const outcome = await checkChapter(file, { root: dir, store, client: ai, model: MODEL, signal, selection, batchSize });
       if (outcome.stopped) throw new Error(`${name} ${file}: ${outcome.stopped}`);
+      unpriced += outcome.unpriced;
       const check = store.check(file)!;
-      lines.push(`${name} ${file}: 사실 ${check.factCount}개, 결과 ${outcome.findings}개(버림 ${outcome.dropped}) · $${outcome.costUsd.toFixed(4)}`);
+      lines.push(`${name} ${file}: 사실 ${check.factCount}개, 결과 ${outcome.findings}개(버림 ${outcome.dropped}) · $${outcome.costUsd.toFixed(4)}${unknownNote(outcome.unpriced, '이 금액에 없습니다')}`);
       console.log(lines.at(-1));
     }
   } finally {
@@ -86,7 +88,7 @@ async function measure(base: string, work: string, name: string, ai: BudgetClien
   mkdirSync(join(dir, 'eval'), { recursive: true });
   writeFileSync(join(dir, 'eval', 'predictions.json'), JSON.stringify(predictions, null, 2) + '\n');
   writeFileSync(join(dir, 'eval', 'usage.json'), JSON.stringify(usage, null, 2) + '\n');
-  return `${name}: 검사 ${usage.checks}회 · $${usage.costUsd.toFixed(4)} · 최대 입력 ${usage.maxInputTokens}토큰 · 최대 ${usage.maxLatencyMs}ms`;
+  return `${name}: 검사 ${usage.checks}회 · $${usage.costUsd.toFixed(4)} · 최대 입력 ${usage.maxInputTokens}토큰 · 최대 ${usage.maxLatencyMs}ms${unknownNote(unpriced, '이 금액과 횟수에 없습니다')}`;
 }
 
 runWithStoredKey(async ({ client, args }) => {
@@ -125,9 +127,9 @@ runWithStoredKey(async ({ client, args }) => {
       client: ai,
       model: MODEL,
       signal,
-      onProgress: (p) => p.done % 10 === 0 && p.done > 0 && console.log(`분석 ${p.done}/${p.total} · 누적 $${ai.spent().toFixed(4)}`),
+      onProgress: (p) => p.done % 10 === 0 && p.done > 0 && console.log(`분석 ${p.done}/${p.total} · 누적 $${ai.spent().toFixed(4)}${unknownNote(ai.unknown())}`),
     });
-    console.log(`분석 ${progress.done}/${progress.total} · $${progress.costUsd.toFixed(4)} · ${Math.round((Date.now() - started) / 1000)}초`);
+    console.log(`분석 ${progress.done}/${progress.total} · $${progress.costUsd.toFixed(4)}${unknownNote(progress.unpriced, '이 금액에 없습니다')} · ${Math.round((Date.now() - started) / 1000)}초`);
     if (progress.stopped || progress.failed.length) {
       throw new Error(`분석을 마치지 못했습니다: ${progress.stopped ?? progress.failed.map((f) => `${f.file} ${f.message}`).join(', ')}`);
     }
@@ -139,5 +141,5 @@ runWithStoredKey(async ({ client, args }) => {
   // 방법끼리는 폴더가 달라 동시에 검사한다 (호출은 동시에 최대 방법 수만큼)
   const summaries = await Promise.all(selections.map((s) => measure(base, work, s, ai, signal)));
   for (const s of summaries) console.log(s);
-  console.log(`합계 $${ai.spent().toFixed(4)}. 채점: pnpm --dir spikes/m0a-ai-feasibility evaluate ${join(work, '<방법>', 'eval')} ${base}`);
+  console.log(`합계 $${ai.spent().toFixed(4)}${unknownNote(ai.unknown())}. 채점: pnpm --dir spikes/m0a-ai-feasibility evaluate ${join(work, '<방법>', 'eval')} ${base}`);
 });

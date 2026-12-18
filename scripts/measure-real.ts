@@ -15,7 +15,7 @@ import { AiStore } from '../src/main/ai-db.ts';
 import { analysisStates, analyzeChapters, chapterLines, estimate } from '../src/main/analyzer.ts';
 import { checkChapter } from '../src/main/checker.ts';
 import { chapterFileNames } from '../src/main/project-files.ts';
-import { withBudget } from './lib/budget.ts';
+import { unknownNote, withBudget } from './lib/budget.ts';
 import { sampleChapters } from './lib/import-txt.ts';
 import { runWithStoredKey } from './lib/stored-key.ts';
 
@@ -70,10 +70,10 @@ runWithStoredKey(async ({ client, args }) => {
         model: MODEL,
         signal,
         concurrency: ANALYZE_CONCURRENCY,
-        onProgress: (p) => p.done % 20 === 0 && p.done > 0 && console.log(`분석 ${p.done}/${p.total} · 누적 $${ai.spent().toFixed(4)}`),
+        onProgress: (p) => p.done % 20 === 0 && p.done > 0 && console.log(`분석 ${p.done}/${p.total} · 누적 $${ai.spent().toFixed(4)}${unknownNote(ai.unknown())}`),
       });
-      summary['analysis'] = { done: progress.done, failed: progress.failed.length, costUsd: progress.costUsd, seconds: Math.round((Date.now() - started) / 1000) };
-      console.log(`분석 ${progress.done}/${progress.total} · $${progress.costUsd.toFixed(4)} · ${Math.round((Date.now() - started) / 1000)}초`);
+      summary['analysis'] = { done: progress.done, failed: progress.failed.length, costUsd: progress.costUsd, unpriced: progress.unpriced, seconds: Math.round((Date.now() - started) / 1000) };
+      console.log(`분석 ${progress.done}/${progress.total} · $${progress.costUsd.toFixed(4)}${unknownNote(progress.unpriced, '이 금액에 없습니다')} · ${Math.round((Date.now() - started) / 1000)}초`);
       if (progress.stopped || progress.failed.length) {
         throw new Error(`분석을 마치지 못했습니다: ${progress.stopped ?? progress.failed.map((f) => `${f.file} ${f.message}`).join(', ')}`);
       }
@@ -101,8 +101,8 @@ runWithStoredKey(async ({ client, args }) => {
       if (outcome.stopped) throw new Error(`${file}: ${outcome.stopped}`);
       const check = store.check(file)!;
       const batches = Math.max(1, Math.ceil(check.factCount / CHECK_BATCH_SIZE));
-      checksOut.push({ chapter: chapterNumber(file), facts: check.factCount, batches, findings: outcome.findings, dropped: outcome.dropped, costUsd: outcome.costUsd, seconds });
-      console.log(`${file}: 사실 ${check.factCount}개(${batches}번 나눔), 결과 ${outcome.findings}개(버림 ${outcome.dropped}) · $${outcome.costUsd.toFixed(4)} · ${seconds.toFixed(1)}초`);
+      checksOut.push({ chapter: chapterNumber(file), facts: check.factCount, batches, findings: outcome.findings, dropped: outcome.dropped, costUsd: outcome.costUsd, unpriced: outcome.unpriced, seconds });
+      console.log(`${file}: 사실 ${check.factCount}개(${batches}번 나눔), 결과 ${outcome.findings}개(버림 ${outcome.dropped}) · $${outcome.costUsd.toFixed(4)}${unknownNote(outcome.unpriced, '이 금액에 없습니다')} · ${seconds.toFixed(1)}초`);
       const lines = (await chapterLines(root, file)).lines;
       for (const f of check.findings) {
         const id = `${chapterNumber(file)}-${f.ord}`;
@@ -117,13 +117,14 @@ runWithStoredKey(async ({ client, args }) => {
     }
     summary['checks'] = checksOut;
     summary['totalCostUsd'] = ai.spent();
+    summary['unknownUsageCalls'] = ai.unknown();
     const out = join(root, 'review');
     mkdirSync(out, { recursive: true });
     writeFileSync(join(out, 'review.md'), review.join('\n') + '\n');
     const judgmentsPath = join(out, 'judgments.json');
     if (!existsSync(judgmentsPath)) writeFileSync(judgmentsPath, JSON.stringify(judgments, null, 2) + '\n');
     writeFileSync(join(out, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
-    console.log(`결과 ${Object.keys(judgments).length}개 · 합계 $${ai.spent().toFixed(4)} · 판정용 표: ${join(out, 'review.md')}`);
+    console.log(`결과 ${Object.keys(judgments).length}개 · 합계 $${ai.spent().toFixed(4)}${unknownNote(ai.unknown())} · 판정용 표: ${join(out, 'review.md')}`);
   } finally {
     store.close();
   }

@@ -21,7 +21,7 @@ import { checkQuotes } from '../core/ai/locate.ts';
 import { parseC3 } from '../core/manuscript/c3.ts';
 import { splitEnvelope } from '../core/manuscript/envelope.ts';
 import { visibleLines } from '../core/manuscript/lines.ts';
-import { AiError, toAiError, type AiClient } from './ai-client.ts';
+import { AiError, REJECTED_KINDS, toAiError, type AiClient } from './ai-client.ts';
 import type { AiStore } from './ai-db.ts';
 import { chapterFileNames, chapterHash, readChapter } from './project-files.ts';
 
@@ -59,7 +59,12 @@ export async function estimate(root: string, files: string[], model: string): Pr
 
 export interface AnalyzeProgress {
   total: number;
+  /** 처리한 화 (진행 표시용: 그 화만 실패한 것도 들어간다) */
   done: number;
+  /** 분석을 저장한 화 */
+  saved: number;
+  /** 사용량을 모르는 호출 (취소·연결 실패, 사용량 없는 응답 등). SDK의 자동 재시도는 따로 세지 않는다. costUsd에 없고 청구됐을 수 있다 */
+  unpriced: number;
   failed: { file: string; message: string }[];
   costUsd: number;
   /** 키·모델·한도 문제로 멈췄거나 취소했으면 그 이유 */
@@ -78,8 +83,6 @@ export interface AnalyzeOptions {
   concurrency?: number;
 }
 
-const STOP_KINDS = new Set<AiError['kind']>(['auth', 'model', 'rate-limit']);
-
 /** 분석하는 동안 그 화가 바뀌었을 때 그 화의 실패 이유 */
 export const CHANGED_WHILE_ANALYZING = '분석하는 동안 원고가 바뀌었거나 없어졌습니다. 다시 분석하세요';
 
@@ -88,7 +91,7 @@ export const CONCURRENCY = 2;
 
 export async function analyzeChapters(files: string[], o: AnalyzeOptions): Promise<AnalyzeProgress> {
   const now = o.now ?? (() => new Date());
-  const progress: AnalyzeProgress = { total: files.length, done: 0, failed: [], costUsd: 0, stopped: null };
+  const progress: AnalyzeProgress = { total: files.length, done: 0, saved: 0, unpriced: 0, failed: [], costUsd: 0, stopped: null };
   const report = () => o.onProgress?.({ ...progress, failed: [...progress.failed] });
   const log = (file: string, ok: boolean, usage: Usage, latencyMs: number) => {
     const cost = costUsd(o.model, usage);
@@ -112,6 +115,7 @@ export async function analyzeChapters(files: string[], o: AnalyzeOptions): Promi
 
   const analyzeOne = async (file: string) => {
     let started = performance.now();
+    let waiting = false;
     try {
       const { lines, hash } = await chapterLines(o.root, file);
       // 화 파일을 읽는 동안 취소했거나 다른 화가 멈췄을 수 있다
@@ -138,6 +142,7 @@ export async function analyzeChapters(files: string[], o: AnalyzeOptions): Promi
           if (!same) throw new AiError(CHANGED_WHILE_ANALYZING, 'other');
         }
         started = performance.now();
+        waiting = true;
         const result = await o.client.json({
           model: o.model,
           system: EXTRACT_SYSTEM,
@@ -145,7 +150,10 @@ export async function analyzeChapters(files: string[], o: AnalyzeOptions): Promi
           schema: EXTRACT_SCHEMA,
           signal: o.signal,
         });
-        cost += log(file, true, result.usage, Math.round(performance.now() - started));
+        waiting = false;
+        // 사용량이 없는 응답은 0원으로 기록하지 않고 비용을 모르는 호출로 센다 (결과는 그대로 쓴다)
+        if (result.usageMissing) progress.unpriced++;
+        else cost += log(file, true, result.usage, Math.round(performance.now() - started));
         modelVersion = result.modelVersion;
         parts.push(parseExtraction(result.data));
       }
@@ -173,16 +181,18 @@ export async function analyzeChapters(files: string[], o: AnalyzeOptions): Promi
         entities: extraction.entities,
         facts,
       });
+      progress.saved++;
     } catch (e) {
       const usage = (e as { usage?: Usage }).usage;
       if (usage) log(file, false, usage, Math.round(performance.now() - started));
+      else if (waiting && !REJECTED_KINDS.has(toAiError(e).kind)) progress.unpriced++;
       if (o.signal.aborted) {
         progress.stopped ??= '취소했습니다';
         return;
       }
       const error = toAiError(e);
       progress.failed.push({ file, message: error.message });
-      if (STOP_KINDS.has(error.kind)) {
+      if (REJECTED_KINDS.has(error.kind)) {
         progress.stopped ??= error.message;
         return;
       }

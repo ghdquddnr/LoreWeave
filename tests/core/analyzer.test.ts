@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, test } from 'node:test';
 import type { Extraction } from '../../src/core/ai/extraction.ts';
-import { AiError, type AiClient, type JsonCall } from '../../src/main/ai-client.ts';
+import { AiError, createOpenAiClient, type AiClient, type JsonCall } from '../../src/main/ai-client.ts';
 import { AiStore, NewerFormatError } from '../../src/main/ai-db.ts';
 import { analysisStates, analyzeChapters, CHANGED_WHILE_ANALYZING, CONCURRENCY, estimate } from '../../src/main/analyzer.ts';
 
@@ -59,7 +59,7 @@ test('분석: 인용이 본문에 있는 사실만 줄 주소와 함께 저장�
   const before = await readFile(join(root, 'chapters', '001.md'));
   const client = fakeClient(() => extraction('둘 다 스무 살이었다.'));
   const progress = await analyzeChapters(['001.md'], options(client));
-  assert.deepEqual({ ...progress, costUsd: progress.costUsd.toFixed(5) }, { total: 1, done: 1, failed: [], costUsd: '0.00062', stopped: null });
+  assert.deepEqual({ ...progress, costUsd: progress.costUsd.toFixed(5) }, { total: 1, done: 1, saved: 1, unpriced: 0, failed: [], costUsd: '0.00062', stopped: null });
   assert.match(client.calls[0]!.user, /^<chapter n="1">\n1화\. 입학\n/);
   const saved = store!.analysis('001.md')!;
   assert.equal(saved.droppedQuotes, 1);
@@ -531,3 +531,40 @@ test('한 조각 저장 경로: 이름별 별칭 합침·자기 이름 제외, �
   assert.equal(store!.totalCost().toFixed(5), '0.00062');
   assert.deepEqual(await readFile(join(root, 'chapters', '004.md')), before, '원고 바이트 불변');
 });
+
+test('응답 없는 요청 수는 호출 수다: SDK가 5xx를 자동 재시도해 4번 보내도 1건으로 센다 (화면 문구는 재시도를 세지 않는다고 알린다)', { timeout: 30_000 }, async () => {
+  let sent = 0;
+  const fetch = async () => {
+    sent++;
+    return new Response('{"error":{"message":"synthetic"}}', { status: 500, headers: { 'content-type': 'application/json', 'retry-after-ms': '1' } });
+  };
+  const progress = await analyzeChapters(['001.md'], options(createOpenAiClient('sk-synthetic', { fetch })));
+  assert.deepEqual([sent, progress.unpriced, progress.saved, progress.costUsd], [4, 1, 0, 0]);
+});
+
+/** 사용량이 없는(null) Responses API 응답을 돌려주는 가짜 fetch를 쓰는 실제 클라이언트 */
+const noUsageClient = (status: 'completed' | 'incomplete', text: string) =>
+  createOpenAiClient('sk-synthetic', {
+    fetch: async () =>
+      new Response(
+        JSON.stringify({ id: 'r', object: 'response', created_at: 0, status, model: 'gpt-6-luna-test', usage: null, output: [{ type: 'message', id: 'm', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text, annotations: [] }] }] }),
+        { headers: { 'content-type': 'application/json' } },
+      ),
+  });
+
+for (const [name, status, text, saved] of [
+  ['정상', 'completed', JSON.stringify(extraction('둘 다 스무 살이었다.')), 1],
+  ['끝나지 않은', 'incomplete', '{', 0],
+  ['JSON이 아닌', 'completed', '{', 0],
+  ['형식이 다른', 'completed', '{}', 0],
+] as const) {
+  test(`사용량 없는 ${name} 응답: 0원이 아니라 비용을 모르는 호출로 세고 기록하지 않으며, 유효한 결과는 저장한다`, async () => {
+    const progress = await analyzeChapters(['001.md'], options(noUsageClient(status, text)));
+    assert.deepEqual([progress.unpriced, progress.saved, progress.failed.length, progress.costUsd], [1, saved, 1 - saved, 0]);
+    assert.equal(store!.analysis('001.md') !== null, saved === 1);
+    assert.equal(store!.totalCost(), 0);
+    const db = new DatabaseSync(join(root, '.loreweave', 'ai.db'), { readOnly: true });
+    assert.equal((db.prepare('SELECT count(*) AS n FROM calls').get() as { n: number }).n, 0);
+    db.close();
+  });
+}

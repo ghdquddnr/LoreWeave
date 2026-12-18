@@ -102,3 +102,57 @@ test('분석 뒤 고친 화는 "바뀜"으로 표시되고, 남은 화 분석은
     await closeWindow(app);
   }
 });
+
+test('부분 실패와 실행 중 취소: 저장한 화 수만 분석으로 세고, 응답 없이 끝난 요청은 비용에서 빠졌다고 알린다', { timeout: 90_000 }, async () => {
+  let hang = false;
+  let noUsage = false;
+  // 001은 형식이 틀린 응답(200)으로 실패, 002는 성공. hang이면 응답하지 않는다
+  const own = await startFakeOpenAi((user) => (hang ? new Promise(() => undefined) : user.includes('n="1"') && !noUsage ? {} : { summary: '요약', entities: [], facts: [] }), { omitUsage: () => noUsage });
+  const dir = await tempDir('analysis-partial');
+  await mkdir(join(dir, 'chapters'));
+  for (const n of ['1', '2']) await writeFile(join(dir, 'chapters', `00${n}.md`), `# ${n}화\n\n본문 ${n}\n`);
+  const { app, page } = await launch(await tempDir('ud-partial'), { OPENAI_BASE_URL: own.baseUrl });
+  try {
+    await stubFolderDialog(app, dir);
+    await page.getByRole('button', { name: '원고 폴더 열기' }).click();
+    await page.locator('.ProseMirror').waitFor();
+    await page.evaluate(() => window.loreweave.ai.setKey('sk-partial'));
+    const slot = page.locator('.analysis');
+    const confirm = page.getByRole('dialog', { name: 'AI 실행 확인' });
+    await page.getByRole('button', { name: '남은 화 분석 (2)' }).click();
+    await confirm.getByRole('button', { name: '동의하고 실행' }).click();
+    await slot.getByRole('button', { name: '실패한 화 1개 다시 분석' }).waitFor();
+    const partial = await slot.innerText();
+    assert.match(partial, /화 1개 분석 · \$/, '저장한 화만 분석으로 센다');
+    assert.match(partial, /실패 001\.md/);
+    assert.doesNotMatch(partial, /비용을 모르는 채/, '응답을 받은 요청의 비용은 셌다');
+    await page.getByRole('button', { name: '남은 화 분석 (1)' }).waitFor();
+
+    // 다시 분석하다가 취소: 요청은 이미 나갔고 응답이 없어 비용을 알 수 없다
+    hang = true;
+    const sentBefore = own.requests.length;
+    await slot.getByRole('button', { name: '실패한 화 1개 다시 분석' }).click();
+    await confirm.getByRole('button', { name: '실행', exact: true }).click();
+    for (let i = 0; i < 100 && own.requests.length === sentBefore; i += 1) await page.waitForTimeout(50);
+    assert.equal(own.requests.length, sentBefore + 1, '요청이 서버에 도착했다');
+    await slot.getByRole('button', { name: '취소', exact: true }).click();
+    await slot.getByText(/멈춤: /).waitFor({ timeout: 10_000 });
+    const cancelled = await slot.innerText();
+    assert.match(cancelled, /화 0개 분석 · \$0\.0000/);
+    assert.match(cancelled, /비용을 모르는 채 끝난 요청 1건\(자동 재시도는 따로 세지 않음\)은 이 금액에 없습니다\. 청구될 수 있으니/);
+    // 취소한 화는 [실패한 화 다시 분석]이 아니라 [남은 화 분석]으로 다시 시킨다
+    await page.getByRole('button', { name: '남은 화 분석 (1)' }).waitFor();
+    assert.equal(await slot.getByRole('button', { name: /^실패한 화/ }).count(), 0);
+
+    // 사용량 없는 정상 응답: 결과는 저장하고, 0원이 아니라 비용을 모른다고 알린다
+    hang = false;
+    noUsage = true;
+    await page.getByRole('button', { name: '남은 화 분석 (1)' }).click();
+    await confirm.getByRole('button', { name: '실행', exact: true }).click();
+    await slot.getByText(/화 1개 분석 · \$0\.0000 · 비용을 모르는 채 끝난 요청 1건/).waitFor();
+    await page.getByRole('button', { name: '남은 화 분석 (0)' }).waitFor();
+  } finally {
+    await closeWindow(app);
+    await own.close();
+  }
+});
