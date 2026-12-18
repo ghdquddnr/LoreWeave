@@ -122,7 +122,7 @@ export function ConflictCompare({ file, projectToken, diskHash, editor }: Props)
           {copy !== 'idle' && (
             <span className={`copy-note ${copy === 'fail' ? 'error' : 'muted'}`} role="status">
               {' '}
-              {copy === 'pending' ? '복사하는 중…' : copy === 'ok' ? '복사했습니다' : '복사하지 못했습니다. 원고는 그대로입니다. 다시 눌러 주세요'}
+              {copy === 'pending' ? '복사하는 중…' : copy === 'ok' ? '누른 순간의 본문 글자만 복사했습니다 (저장된 것은 아닙니다)' : '복사하지 못했습니다. 원고는 그대로입니다. 다시 눌러 주세요'}
             </span>
           )}
         </span>

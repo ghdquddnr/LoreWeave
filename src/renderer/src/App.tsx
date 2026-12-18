@@ -186,17 +186,18 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
   useEffect(() => {
     setSave({ status: { kind: 'saved' }, changesOnReopen: null });
   }, [file, reloadKey, projectGen]);
-  /** 저장 실패 안내의 [본문 복사] 결과: 가장 최근에 누른 복사의 대기·성공·실패만 보인다. 저장 상태와는 별개다 */
+  /** 저장 실패·외부 수정 충돌 안내의 [본문 복사] 결과: 가장 최근에 누른 복사의 대기·성공·실패만 보인다. 저장 상태와는 별개다 */
   const [bodyCopy, setBodyCopy] = useState<'idle' | 'pending' | 'ok' | 'fail'>('idle');
   const bodyCopySeq = useRef(0);
   // 다른 화·다시 불러오기·다른 프로젝트로 바뀌거나 저장에 성공하면 이전 복사 결과와 늦은 응답을 버린다 (5초마다의 자동 재시도 중에는 결과를 유지한다)
   const saved = save.status.kind === 'saved';
-  /** 파일이 다른 곳에서 지워졌거나 이름이 바뀐 충돌: 디스크에 비교할 내용이 없어 [차이 보기]가 없다. 본문 복사만 이 안내에서 제공한다 */
+  const conflicted = save.status.kind === 'conflict';
+  /** 파일이 다른 곳에서 지워졌거나 이름이 바뀐 충돌: 디스크에 비교할 내용이 없어 [차이 보기]가 없다. 본문 복사는 상태줄에서 제공한다 */
   const deletedConflict = save.status.kind === 'conflict' && save.status.diskHash === null;
   useEffect(() => {
     bodyCopySeq.current++;
     setBodyCopy('idle');
-  }, [file, reloadKey, projectGen, saved, deletedConflict]);
+  }, [file, reloadKey, projectGen, saved, conflicted, deletedConflict]);
   /** 저장 실패 안내의 [다시 저장]: 기존 flush() 경로로 지금 본문을 다시 저장한다. 누르는 중에는 한 번만 실행된다 */
   const [retrying, setRetrying] = useState(false);
   const retryingRef = useRef(false);
@@ -821,8 +822,8 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
         {bodyCopy === 'pending'
           ? '복사하는 중…'
           : bodyCopy === 'ok'
-            ? '본문 글자만 복사했습니다 (저장된 것은 아닙니다)'
-            : deletedConflict
+            ? '누른 순간의 본문 글자만 복사했습니다 (저장된 것은 아닙니다)'
+            : conflicted
               ? '복사하지 못했습니다. 다시 눌러 주세요'
               : '복사하지 못했습니다. 저장 실패는 그대로입니다. 다시 눌러 주세요'}
       </span>
@@ -1001,6 +1002,14 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
                 onStatus={onStatus}
                 onSaved={onSaved}
                 onRecreated={onRecreated}
+                conflictCopy={
+                  <>
+                    <button type="button" onClick={() => void copyBody()}>
+                      본문 복사
+                    </button>
+                    {copyNote}
+                  </>
+                }
                 onLoaded={onLoaded}
                 onReadState={(state) => setRead({ key: editorKey, state })}
                 onReload={onReload}

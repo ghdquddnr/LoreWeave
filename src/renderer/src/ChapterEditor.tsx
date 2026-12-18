@@ -4,7 +4,7 @@
 //   - 디스크가 다른 프로그램에서 바뀌었으면 자동 저장을 멈추고 사용자에게 묻는다
 
 import { EditorContent, useEditor, type Editor } from '@tiptap/react';
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react';
 import { openManuscript, serializeManuscript, type Doc, type Envelope } from '../../core/manuscript/index.ts';
 import { editorProps, extensions } from './editor/extensions.ts';
 import { lineRangeToPositions } from './editor/jump.ts';
@@ -77,6 +77,8 @@ interface Props {
   onMatchMissing?(): void;
   /** jump의 quote를 지금 본문에서 찾지 못했다 (지워졌거나 바뀜). 아무것도 선택하지 않는다 */
   onQuoteMissing?(quote: string): void;
+  /** 외부 수정 충돌 안내에서 파괴적인 선택보다 먼저 보이는 [본문 복사]와 그 결과 (복사와 상태는 부모가 갖는다) */
+  conflictCopy?: ReactNode;
   /** true면 읽기 전용 (프로젝트를 바꾸는 동안 열린 에디터) */
   locked?: boolean;
   /**
@@ -210,7 +212,7 @@ function focusEditorUnlessTyping(target: Editor, keepFocus?: { current: HTMLElem
 let editorInstances = 0;
 
 const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>(function LoadedEditor(
-  { file, projectToken, loaded, onStatus, onSaved, onRecreated, onReload, jump, onQuoteMissing, onMatchMissing, locked = false, marks, onReady, keepFocus },
+  { file, projectToken, loaded, onStatus, onSaved, onRecreated, onReload, jump, onQuoteMissing, onMatchMissing, locked = false, marks, onReady, keepFocus, conflictCopy },
   ref,
 ) {
   const onRecreatedRef = useRef(onRecreated);
@@ -519,6 +521,7 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
               ? '이 화 파일이 다른 곳에서 지워졌거나 이름이 바뀌었습니다.'
               : '이 화가 다른 프로그램에서 바뀌었습니다. 자동 저장을 멈췄습니다.'}
           </span>
+          {conflict.diskHash !== null && conflictCopy}
           <button
             onClick={() => {
               // 지금 알려진 디스크 해시(확인 대상)를 먼저 잡는다. 덮어쓰기는 디스크의 외부 수정이 사라지는 동작이라 먼저 확인하고(삭제 충돌의 다시 만들기는 지울 외부 내용이 없어 그대로),

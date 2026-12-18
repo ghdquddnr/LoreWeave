@@ -7,7 +7,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Page } from 'playwright';
-import { closeWindow, launch, stubFolderDialog, tempDir } from './launch.ts';
+import { launchIsolated } from './isolated-launch.ts';
+import { closeWindow, stubFolderDialog, tempDir } from './launch.ts';
 
 const envelope = (id: string, title: string) => `﻿---\r\nid: ${id}\r\ntitle: ${title}\r\n---\r\n`;
 const lines = (...l: string[]) => `${l.join('\r\n')}\r\n`;
@@ -33,7 +34,7 @@ async function start(prefix: string) {
   await writeFile(join(dir, 'chapters', '001.md'), `${envelope('one', 'ONE')}${lines('ONLY_LINE')}`);
   const two = join(dir, 'chapters', '002.md');
   await writeFile(two, TWO);
-  const { app, page } = await launch(await tempDir(`${prefix}-ud`));
+  const { app, page } = await launchIsolated(`${prefix}-ud`);
   await stubFolderDialog(app, dir);
   await page.getByRole('button', { name: '원고 폴더 열기', exact: true }).click();
   await editor(page).waitFor();
@@ -152,6 +153,48 @@ test('겹친 복사는 최신 조작의 결과만 반영하고, 비교를 닫은
     await assertUntouched(page, two, /KEEP_A MINE NEWER/);
   } finally {
     page.on('dialog', (d) => void d.accept());
+    await closeWindow(app);
+  }
+});
+
+test('충돌 배너의 [본문 복사]: 누른 순간의 본문만 복사했다고 알리고, undo·충돌·디스크를 바꾸지 않으며, 디스크를 불러온 뒤 늦은 응답은 보이지 않는다', { timeout: 90_000 }, async () => {
+  const { app, page, two } = await start('ccr-banner');
+  const accept = (d: { accept(): Promise<void> }) => void d.accept().catch(() => undefined);
+  try {
+    const banner = page.locator('.conflict');
+    const button = banner.getByRole('button', { name: '본문 복사', exact: true });
+    const bannerNote = banner.locator('.copy-note');
+    assert.equal((await banner.getByRole('button').allInnerTexts())[0], '본문 복사', '파괴적인 선택보다 먼저 보인다');
+    await setAuto(page, 'hold');
+    await button.click();
+    await bannerNote.getByText('복사하는 중').waitFor();
+    await page.waitForTimeout(700); // 앞 입력과 다른 실행 취소 묶음
+    await typeMore(page, 'KEEP_A MINE', ' LATER');
+    await settle(page, 0, true);
+    await bannerNote.getByText('누른 순간의 본문 글자만 복사했습니다 (저장된 것은 아닙니다)').waitFor();
+    assert.doesNotMatch((await calls(page))[0]!, /LATER/, '누른 뒤의 입력은 복사되지 않았다');
+    assert.equal(await page.locator('footer.statusbar .copy-note').count(), 0, '결과는 한 곳에만 보인다');
+    await editor(page).getByText('KEEP_A MINE LATER', { exact: true }).click();
+    await page.keyboard.press('Control+z');
+    await editor(page).getByText('KEEP_A MINE', { exact: true }).waitFor();
+    await page.keyboard.press('Control+y');
+    await editor(page).getByText('KEEP_A MINE LATER', { exact: true }).waitFor();
+    await assertUntouched(page, two, /KEEP_A MINE LATER/);
+
+    // 붙잡은 복사를 둔 채 디스크 내용을 불러온다: 늦은 응답은 버린다
+    await button.click();
+    await bannerNote.getByText('복사하는 중').waitFor();
+    assert.match((await calls(page))[1]!, /KEEP_A MINE LATER/, '다시 누르면 최신 본문');
+    page.on('dialog', accept);
+    await page.getByRole('button', { name: /디스크 내용 불러오기/ }).click();
+    await editor(page).getByText('DISK_LINE', { exact: true }).waitFor();
+    await settle(page, 1, true);
+    await settledFrames(page);
+    assert.equal(await page.locator('.copy-note').count(), 0, '이전 복사 결과가 남지 않는다');
+    assert.equal(await readFile(two, 'utf8'), OUTSIDE, '디스크 바이트 그대로');
+  } finally {
+    page.removeAllListeners('dialog');
+    page.on('dialog', accept);
     await closeWindow(app);
   }
 });
