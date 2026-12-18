@@ -19,6 +19,7 @@ import {
   chapterHash,
   createChapter,
   listChapters,
+  looseChapterFileCount,
   readChapter,
   reissueChapterId,
   retitleChapter,
@@ -166,11 +167,14 @@ async function aiStatus(strict = false): Promise<AiStatus> {
   };
 }
 
+/** 폴더가 그 자리에 없으면(없음·파일로 바뀜) false. 그 밖의 오류(권한 등)는 그대로 던진다 */
 async function isDirectory(path: string): Promise<boolean> {
   try {
     return (await stat(path)).isDirectory();
-  } catch {
-    return false;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+    throw e;
   }
 }
 
@@ -179,6 +183,7 @@ let projectToken = 0;
 
 async function openProject(path: string): Promise<ProjectOpened> {
   const list = await listChapters(path);
+  const looseFiles = list.chapters.length === 0 ? await looseChapterFileCount(path) : 0;
   analyzing?.abort();
   // 진행 중인 작업이 쓰는 저장소는 그 작업이 끝날 때 닫는다 (runAi). 새 프로젝트는 새 저장소를 연다
   if (aiStore !== jobStore) aiStore?.close();
@@ -198,9 +203,9 @@ async function openProject(path: string): Promise<ProjectOpened> {
   try {
     await updateSettings(userData(), { lastProject: path });
   } catch (e) {
-    return { name: basename(path), list, token, rememberError: e instanceof Error ? e.message : String(e) };
+    return { name: basename(path), list, token, looseFiles, rememberError: e instanceof Error ? e.message : String(e) };
   }
-  return { name: basename(path), list, token };
+  return { name: basename(path), list, token, looseFiles };
 }
 
 function requireRoot(): string {
@@ -396,7 +401,12 @@ export function registerIpc(): void {
 
   ipcMain.handle(CHANNELS.projectReopenLast, async () => {
     const path = (await readSettings(userData())).lastProject;
-    return path && (await isDirectory(path)) ? openProject(path) : null;
+    if (!path) return null;
+    // 조용히 첫 화면을 보이면 원고가 사라진 것처럼 읽힌다. 설정의 마지막 폴더는 지우지 않는다 (드라이브를 다시 연결하면 다음 실행에 열린다)
+    if (!(await isDirectory(path))) {
+      throw new Error(`'${basename(path)}' 폴더가 그 자리에 없습니다. 옮겼거나 이름을 바꿨다면 [원고 폴더 열기]로 새 위치를 고르세요: ${path}`);
+    }
+    return openProject(path);
   });
 
   ipcMain.handle(CHANNELS.chaptersList, (_e, token: number) => listChapters(requireProject(token)));

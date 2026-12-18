@@ -27,6 +27,8 @@ export interface ProjectOpened {
   token: number;
   /** 열기는 성공했지만 다음 실행 때 다시 열 폴더로 기억하지 못했다 (설정 저장 실패의 오류 문구) */
   rememberError?: string;
+  /** 화가 하나도 없을 때만: `chapters/`가 아니라 연 폴더 바로 안에 있는 `.md` 파일 수 (`chapters` 폴더 자체를 고른 경우 등) */
+  looseFiles?: number;
 }
 
 /** 요청한 프로젝트가 지금 열린 프로젝트가 아닐 때 main이 돌려주는 오류 문구 */
