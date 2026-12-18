@@ -1,5 +1,5 @@
 // AI 분석·검사 컨트롤러 (M3-PLAN 1절, M4-PLAN 1절, DESIGN P4). 작가가 시킬 때만 실행한다. 도구줄·탐색기·명령 팔레트가 모두 이 컨트롤러 하나를 거친다.
-//   - 모든 실행은 "AI 실행 확인" 하나로 먼저 보여 준다: 보낼 내용의 범위, 현재 모델, main이 계산한 예상 비용(상한). 비용 확인은 실행마다 한다.
+//   - 모든 실행은 "AI 실행 확인" 하나로 먼저 보여 준다: 보낼 내용의 범위, 현재 모델, main이 계산한 예상 비용(어림). 비용 확인은 실행마다 한다.
 //   - 전송 동의는 처음 필요한 실행에서만 같은 창에 함께 묻는다. 취소하면 아무것도 보내지 않고 기존 동의 상태도 그대로다 (동의는 [동의하고 실행]을 누를 때 저장한다).
 //   - 진행: n/전체, 지금까지 비용, [취소]. 일부 실패한 화는 [다시 분석]으로 같은 확인을 거쳐 다시 시킨다.
 //   - 확인 창을 띄우는 동안 늦게 온 계획·프로젝트 변경은 request 번호로 버린다. 확인·실행 중에는 새 실행을 시작하지 않는다 (중복 실행 0).
@@ -484,7 +484,7 @@ export const AnalysisBar = forwardRef<AnalysisBarHandle, Props>(function Analysi
                         <br />
                       </>
                     )}
-                    이 화와 앞 화 {plan.plan.priors}개에서 뽑은 사실(원문 인용 포함)
+                    이 화의 본문 전체와 앞 화 {plan.plan.priors}개에서 뽑은 사실(원문 인용 포함)
                   </>
                 )}
               </dd>
@@ -492,12 +492,12 @@ export const AnalysisBar = forwardRef<AnalysisBarHandle, Props>(function Analysi
               <dd>{dialog.model}</dd>
               <dt>예상 비용</dt>
               <dd>
-                최대 ${(plan.kind === 'analysis' ? plan.costUsd : plan.plan.costUsd).toFixed(4)}
-                <span className="muted"> 넉넉하게 잡은 상한입니다. 실제 비용은 끝난 뒤 보여 줍니다.</span>
+                약 ${(plan.kind === 'analysis' ? plan.costUsd : plan.plan.costUsd).toFixed(4)}
+                <span className="muted"> 어림이며 상한이 아니라 더 나올 수 있습니다. 끝난 뒤 응답의 토큰 수로 계산한 값을 보여 주며, 청구액은 OpenAI에서 확인하세요.</span>
               </dd>
             </dl>
-            {plan.kind === 'check' && plan.plan.batches > 1 && <p className="muted">앞 화 사실이 많아 약 {plan.plan.batches}번에 나눠 검사하고 결과를 합칩니다.</p>}
-            {plan.kind === 'check' && <p className="muted">결과는 "문제 가능성"입니다. 의도한 설정 변화일 수 있으니 근거를 보고 판단하세요.</p>}
+            {plan.kind === 'check' && plan.plan.batches > 1 && <p className="muted">앞 화 사실이 많아 약 {plan.plan.batches}번에 나눠 검사하고 결과를 합칩니다. 이 화의 본문은 나눈 요청마다 함께 보냅니다.</p>}
+            {plan.kind === 'check' && <p className="muted">결과는 "문제 가능성"입니다. 틀린 지적도, 놓치는 오류도 있을 수 있습니다. 의도한 설정 변화일 수 있으니 근거를 보고 판단하세요.</p>}
             {dialog.needsConsent ? (
               <p className="consent-box">
                 <strong>원고가 OpenAI로 전송됩니다.</strong> 위 내용이 OpenAI로 전송되고 비용은 작가의 OpenAI 계정에 청구됩니다. 버튼을 누를 때만 보내며, 이 동의는 처음 한 번만 묻습니다. 취소하면 아무것도 보내지 않습니다.
