@@ -1084,7 +1084,12 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
           {(save.status.kind === 'error' || retrying) && (
             <>
               {' '}
-              <span>입력은 이 화면에 남아 있고 디스크에는 아직 저장되지 않았습니다. Ctrl+S로 다시 저장할 수 있습니다.</span>
+              <span>
+                입력은 이 화면에 남아 있고 디스크에는 아직 저장되지 않았습니다.{' '}
+                {save.status.kind === 'error' && save.status.recreate
+                  ? '[다시 저장]을 누르면 삭제·이름 변경 안내로 돌아갑니다. 거기서 [내 것으로 다시 만들기]를 다시 누르세요.'
+                  : 'Ctrl+S로 다시 저장할 수 있습니다.'}
+              </span>
               {' '}
               {/* aria-disabled: 저장하는 중에도 포커스를 유지하고(키보드 사용자), 중복 실행은 retrySave가 막는다 */}
               <button ref={retryButton} type="button" className="link" aria-disabled={busy || retrying} onClick={() => void retrySave()}>
