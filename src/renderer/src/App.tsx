@@ -7,7 +7,7 @@ import type { QuoteLocation } from '../../core/ai/locate.ts';
 import type { AnalysisState, AppearanceBootstrap, CheckState, ProjectOpened, SearchHit } from '../../preload/api.ts';
 import { AnalysisBar, type AnalysisBarHandle } from './AnalysisBar.tsx';
 import { ActivityBar, ChapterTabs } from './Shell.tsx';
-import { ChapterEditor, type ChapterEditorHandle, type Jump, type SaveStatus } from './ChapterEditor.tsx';
+import { ChapterEditor, type VerifiedRead, type ChapterEditorHandle, type Jump, type SaveStatus } from './ChapterEditor.tsx';
 import { ChapterTitleEditor } from './ChapterTitleEditor.tsx';
 import { CommandPalette, type PaletteCommand } from './CommandPalette.tsx';
 import { ErrorNote } from './ErrorNote.tsx';
@@ -343,7 +343,7 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
   /** 현재 화를 저장한다. 저장 못 한 변경이 남으면 계속할지 묻는다 */
   const leave = useCallback(async (): Promise<boolean> => {
     const clean = (await editor.current?.flush()) ?? true;
-    return clean || api.app.confirmDiscard('저장되지 않은 변경이 있습니다. 그래도 계속할까요? (변경은 사라집니다)');
+    return clean || api.app.confirmDiscard('저장되지 않은 변경이 있습니다. 그래도 계속할까요? (변경은 사라집니다)', 'leave');
   }, []);
 
   /** 창 닫기: 저장을 마쳤으면 닫아도 된다고 답한다. 저장하지 못한 변경이 남았으면 renderer는 묻지 않고 main에 알린다 (폐기 확인은 main이 같은 닫기 시도에 하나만 띄운다) */
@@ -731,12 +731,21 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
       }
     });
 
+  // 편집기 키는 조기 반환(프로젝트 없음) 앞에서 필요하다: 새 편집기가 만들어진 뒤에는 넘긴 내용을 버린다 (다른 화가 받지 않게)
+  const editorKey = `${projectGen}:${file}:${reloadKey}`;
+  useEffect(() => {
+    preload.current = undefined;
+  }, [editorKey]);
+
   const onStatus = useCallback((status: SaveStatus, changesOnReopen: number | null) => {
     setSave({ status, changesOnReopen });
     if (status.kind !== 'saved') setNotice(null);
   }, []);
 
-  const onReload = useCallback((outside?: boolean) => {
+  /** [디스크 내용 불러오기]가 확인해 넘긴 내용: 바로 다음에 만드는 편집기만 쓴다 */
+  const preload = useRef<VerifiedRead | undefined>(undefined);
+  const onReload = useCallback((outside?: boolean, verified?: VerifiedRead) => {
+    preload.current = verified;
     setReloadKey((k) => k + 1);
     setJump(null);
     setNotice(outside ? '다른 프로그램에서 바뀌어 다시 불러왔습니다' : null);
@@ -811,7 +820,6 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
    * 열린 화의 읽기 상태 (표시 전용). 편집기 인스턴스(키)별로 받아, 다른 화·프로젝트로 바뀐 뒤 이전 인스턴스의 상태가 새 화면에 남지 않게 한다.
    * 아직 이 인스턴스가 알리지 않았으면 읽는 중으로 본다. 저장 상태(save)와 저장 제어는 이 값에 영향받지 않는다
    */
-  const editorKey = `${projectGen}:${file}:${reloadKey}`;
   const readState: 'reading' | 'failed' | 'ready' = !file ? 'ready' : read?.key === editorKey ? read.state : 'reading';
   const titleOf = (f: string) => project.list.chapters.find((c) => c.file === f)?.title ?? f;
   const busy = switching || acting;
@@ -995,6 +1003,7 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
             {file ? (
               <ChapterEditor
                 key={editorKey}
+                preload={preload.current}
                 ref={editor}
                 file={file}
                 projectToken={project.token}

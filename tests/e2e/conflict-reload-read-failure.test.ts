@@ -1,6 +1,6 @@
-// 충돌 안내의 [디스크 내용 불러오기 (내 수정은 버림)]를 사용자가 명시 수락한 뒤, 에디터를 교체하는 chapter:read가 실패하는 경계와 명시 [다시 시도] 복구.
-// 구별: conflict-reload-confirm은 폐기 확인 취소/성공, conflict-compare-reload는 읽기전용 비교 패널의 재시도다 — 이 검사는 실제 에디터 교체(reloadKey 재마운트)의 읽기 실패를 본다.
-// 계약 구분: 사용자가 수락하기 전의 내 수정(MINE)은 폐기 계약(수락으로 버려진다)이고, 외부 디스크 내용과 복구 뒤 수락한 입력은 보존 계약이다.
+// 충돌 안내의 [디스크 내용 불러오기 (내 수정은 버림)]를 사용자가 명시 수락한 뒤, 에디터를 교체하기 전의 chapter:read가 실패하는 경계: 편집기를 버리지 않고, 다시 고르면 복구한다.
+// 구별: conflict-reload-confirm은 폐기 확인 취소/성공, conflict-compare-reload는 읽기전용 비교 패널의 재시도다 — 이 검사는 실제 에디터 교체 전 확인 읽기의 실패를 본다.
+// 계약 구분: 내 수정(MINE)은 디스크 읽기에 성공하기 전에는 버리지 않고, 외부 디스크 내용과 복구 뒤 수락한 입력은 보존 계약이다.
 // 합성 원고(BOM + CRLF + frontmatter)·격리 userData·실제 충돌 UI. 실패 주입 지점: main의 chapter:read 처리기 안, 수락 뒤 첫 001.md 읽기만 HOLD → 명시 EACCES 거절 (처리기 전체 사전 거절 아님: 충돌을 만든 앞선 읽기는 원래대로).
 // 자동 저장 경합: 이 검사 안에서만 renderer의 1500ms 자동저장 타이머를 막아(conflict-reload-confirm과 같은 방식) 미저장 입력이 충돌 전에 저장되는 경합을 없앤다 — 따라서 복구 뒤 저장은 명시 Ctrl+S뿐이다.
 // 합성 자동화이며 수동 GUI·실제 OS IME가 아니다. 유료·외부 호출 없음.
@@ -88,23 +88,7 @@ async function waitUntil(what: string, ok: () => Promise<boolean>) {
 const editor = (page: Page) => page.locator('.ProseMirror');
 const list = (page: Page) => page.getByRole('navigation', { name: '화 목록' });
 const message = (page: Page) => page.locator('.editor-message');
-const retry = (page: Page) => page.locator('.editor-pane').getByRole('button', { name: '다시 시도' });
-const footerText = (page: Page) => page.locator('footer.statusbar').innerText();
-const frames = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
-/** 실제 키보드(Tab)로 에디터의 [다시 시도]에 포커스를 옮긴다 (한정된 횟수) */
-async function tabToRetry(page: Page) {
-  for (let i = 0; i < 40; i++) {
-    const on = await page.evaluate(() => {
-      const a = document.activeElement;
-      return a instanceof HTMLButtonElement && a.textContent?.trim() === '다시 시도' && !!a.closest('.editor-pane');
-    });
-    if (on) return;
-    await page.keyboard.press('Tab');
-  }
-  throw new Error('Tab으로 [다시 시도]에 닿지 못했다');
-}
-
-test('수락한 [디스크 내용 불러오기]의 읽기가 실패해도: 읽기 오류로 안내하고 외부 디스크·이웃은 그대로이며 저장·생성·발급·AI 0, 명시 [다시 시도]로 외부 본문·제목이 복구되고 이어서 저장된다', { timeout: 150_000 }, async () => {
+test('수락한 [디스크 내용 불러오기]의 읽기가 실패해도: 내 글·충돌이 남고 외부 디스크·이웃은 그대로이며 저장·생성·발급·AI 0, 다시 고르면 외부 본문·제목이 복구되고 이어서 저장된다', { timeout: 150_000 }, async () => {
   const dir = await tempDir('crrf');
   await mkdir(join(dir, 'chapters'));
   for (const [name, text] of Object.entries(files)) await writeFile(join(dir, 'chapters', name), text);
@@ -143,76 +127,55 @@ test('수락한 [디스크 내용 불러오기]의 읽기가 실패해도: 읽�
     const conflict = await state(app);
     assert.equal(conflict.writes, 0, '충돌 전에 저장이 없었다 (자동저장 타이머를 막았다)');
 
-    // 2) 사용자가 [디스크 내용 불러오기]를 누르고 폐기 확인을 수락 → 에디터 교체의 읽기를 HOLD한다 (비교 패널의 읽기가 아니다)
+    // 2) 사용자가 [디스크 내용 불러오기]를 누르고 폐기 확인을 수락 → 교체 전 확인 읽기를 HOLD한다
     await arm(app);
     await page.getByRole('button', { name: /디스크 내용 불러오기/ }).click();
-    await waitUntil('교체 읽기를 붙잡지 못했다', async () => (await state(app)).held);
+    await waitUntil('확인 읽기를 붙잡지 못했다', async () => (await state(app)).held);
     const held = await state(app);
-    console.error('CONFLICT_RELOAD_BARRIER', JSON.stringify({ ...held, asked: asked.length, status: await page.getByRole('status').allInnerTexts(), message: await message(page).allInnerTexts() }));
     assert.deepEqual(asked, [MESSAGE], '폐기 확인 문구와 횟수 (수락 1회)');
-    // 읽기는 HOLD로 고정돼 있다: 상태줄 렌더(React 상태 전달)를 기다린 뒤 본다 (main의 HOLD 도달과 renderer 재렌더 사이 경합을 피한다)
-    await page.locator('footer.statusbar').getByText('여는 중…').waitFor();
-    const readingFooter = await footerText(page);
-    assert.match(readingFooter, /여는 중…/, `읽기 대기 중 상태줄이 읽는 중이라고 말한다: ${readingFooter}`);
-    for (const wrong of ['저장됨', '저장 중', '저장 실패', '저장 대기']) assert.ok(!readingFooter.includes(wrong), `읽기 대기 중 상태줄에 쓰기 결과(${wrong})가 없다: ${readingFooter}`);
-    assert.equal(await page.getByRole('button', { name: '다시 저장' }).count() + (await page.getByRole('button', { name: '본문 복사' }).count()), 0, '읽기 대기 중 저장 복구 버튼이 없다');
-    assert.equal(held.postReads, 1, '수락 뒤 001.md 읽기 1회가 장벽에 걸렸다');
+    assert.equal(held.postReads, 1);
     assert.equal(held.reads, conflict.reads + 1, '그 읽기는 수락이 만든 읽기 하나다');
-    assert.equal(await editor(page).count(), 0, '읽는 동안 옛 에디터는 없다');
-    assert.equal(held.writes, 0);
+    assert.equal(await editor(page).innerText(), 'A첫째 본문 MINE', '읽는 동안 내 글은 그대로다');
 
-    // 3) 읽기 거절: 읽기 오류로 안내, 기술 상세 기본 접힘, 저장 성공·빈 원고로 보이지 않음, 재시도 제시
+    // 3) 읽기 거절: 편집기를 버리지 않는다. 글·충돌·디스크가 그대로고 아무것도 하지 않았다고 알린다
     await release(app);
-    await message(page).getByText(/이 화를 열 수 없습니다/).waitFor();
-    const text = await message(page).innerText();
-    const statusTexts = await page.getByRole('status').allInnerTexts();
-    console.error('CONFLICT_RELOAD_FAILED', JSON.stringify({ text, status: statusTexts, editors: await editor(page).count() }));
-    assert.match(text, /이 화를 열 수 없습니다: .*읽을 수 없습니다/, '읽기 실패로 안내한다');
-    for (const raw of ['Error invoking', 'EACCES', 'permission denied', 'C:/Users', 'synthetic', '001.md']) assert.ok(!text.includes(raw), `기본 안내에 기술 문구(${raw})가 없다`);
-    for (const wrong of ['쓸 수 없습니다', '저장', '쓰기']) assert.ok(!text.includes(wrong), `읽기 실패를 쓰기·저장 실패(${wrong})로 설명하지 않는다`);
-    assert.equal(await page.locator('.tech-detail').count(), 0, '기술 상세는 기본 접힘이다');
-    assert.equal(await editor(page).count(), 0, '실패를 빈 원고 편집기로 열지 않는다');
-    await page.locator('footer.statusbar').getByText('열기 실패').waitFor();
-    const failedFooter = await footerText(page);
-    assert.match(failedFooter, /열기 실패/, `읽기 실패 중 상태줄이 열기 실패라고 말한다: ${failedFooter}`);
-    for (const wrong of ['저장됨', '저장 중', '저장 실패', '저장 대기', '입력은 이 화면에 남아']) assert.ok(!failedFooter.includes(wrong), `읽기 실패 중 상태줄에 쓰기 결과·입력 보존 주장(${wrong})이 없다: ${failedFooter}`);
-    assert.equal(await page.getByRole('button', { name: '다시 저장' }).count() + (await page.getByRole('button', { name: '본문 복사' }).count()), 0, '읽기 실패 중 잘못된 다시 저장·본문 복사 버튼이 없다');
-    await retry(page).waitFor();
-    assert.equal(await page.getByText('A 외부 본문').count(), 0, '아직 외부 본문을 보여주지 않는다 (읽기에 실패했다)');
-    await frames(page);
-    await frames(page);
+    await page.locator('.conflict').getByText('아무것도 하지 않았습니다', { exact: false }).waitFor();
+    assert.equal(await editor(page).innerText(), 'A첫째 본문 MINE', '읽기 실패 뒤에도 내 글이 남는다');
+    assert.equal(await message(page).count(), 0, '읽기 오류 화면으로 바뀌지 않는다');
     const failed = await state(app);
     assert.equal(failed.postReads, 1, '자동 읽기 재시도 0');
     assert.equal(failed.writes + failed.creates + failed.reissues + failed.ais, 0, '불필요한 write/create/reissue/AI 진입 0');
-    assert.deepEqual(await read('001.md'), Buffer.from(EXTERNAL), '외부 디스크 내용 그대로 (불러오기 실패가 쓰지 않았다)');
+    assert.deepEqual(await read('001.md'), Buffer.from(EXTERNAL), '외부 디스크 내용 그대로');
     for (const f of ['002.md', '003.md']) assert.deepEqual(await read(f), Buffer.from(files[f]!), `${f} 불변`);
     assert.deepEqual(await readdir(join(dir, 'chapters')), Object.keys(files), '화 파일 수·이름 불변');
 
-    // 4) 실제 키보드로 명시 [다시 시도] → 같은 화의 원래 읽기로 복구 (재발급·재생성·쓰기로 우회하지 않는다)
-    await tabToRetry(page);
-    await page.keyboard.press('Enter');
+    // 4) 다시 고르면 (읽기가 성공하면) 외부 본문으로 교체한다
+    await page.getByRole('button', { name: /디스크 내용 불러오기/ }).click();
     await waitUntil('재시도 읽기를 붙잡지 못했다', async () => (await state(app)).held && (await state(app)).postReads === 2);
-    await page.locator('footer.statusbar').getByText('여는 중…').waitFor();
-    const retryFooter = await footerText(page);
-    assert.match(retryFooter, /여는 중…/, `재시도 읽기 대기 중 상태줄이 다시 읽는 중이라고 말한다: ${retryFooter}`);
-    for (const wrong of ['저장됨', '열기 실패']) assert.ok(!retryFooter.includes(wrong), `재시도 읽기 대기 중 상태줄에 ${wrong}가 없다: ${retryFooter}`);
+    // 확인 읽기를 기다리는 사이 더 쓰면: 읽기가 성공해도 교체하지 않는다 (승인은 물을 때의 글에만 유효하다)
+    await editor(page).getByText('A첫째 본문 MINE', { exact: true }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' X');
+    await editor(page).getByText('A첫째 본문 MINE X', { exact: true }).waitFor();
     await release(app);
+    await page.locator('.conflict').getByText('아무것도 하지 않았습니다', { exact: false }).waitFor();
+    assert.equal(await editor(page).innerText(), 'A첫째 본문 MINE X', '읽는 동안 쓴 글까지 남는다');
+    assert.equal(await page.locator('.conflict').count(), 1, '충돌 유지');
+    assert.deepEqual(await read('001.md'), Buffer.from(EXTERNAL));
+
+    // 5) 그대로일 때 다시 고르면 교체한다
+    await page.getByRole('button', { name: /디스크 내용 불러오기/ }).click();
     await editor(page).getByText('A 외부 본문', { exact: true }).waitFor();
     const recovered = await state(app);
-    assert.equal(recovered.postReads, 2, '시도 1회 = 읽기 1회');
-    assert.equal(recovered.writes + recovered.creates + recovered.reissues + recovered.ais, 0, '복구가 쓰기·생성·발급·AI로 우회하지 않았다');
-    assert.equal(await message(page).count(), 0);
+    assert.equal(recovered.postReads, 3, '시도 1회 = 읽기 1회 (교체한 편집기는 다시 읽지 않는다)');
+    assert.equal(recovered.writes + recovered.creates + recovered.reissues + recovered.ais, 0);
     await list(page).getByRole('button', { name: 'A외부' }).waitFor();
     await page.getByRole('button', { name: '탭 닫기: A외부', exact: true }).waitFor();
-    const readyFooter = await footerText(page);
-    assert.match(readyFooter, /A외부/, `복구 뒤 상태줄 제목이 실제 외부 제목이다: ${readyFooter}`);
-    assert.match(readyFooter, /저장됨/, `복구 뒤 정상 저장 표시로 돌아온다: ${readyFooter}`);
-    for (const wrong of ['여는 중', '열기 실패']) assert.ok(!readyFooter.includes(wrong), `복구 뒤 상태줄에 ${wrong}가 없다: ${readyFooter}`);
-    console.error('READ_STATE_FOOTER', JSON.stringify({ reading: readingFooter, failed: failedFooter, retrying: retryFooter, ready: readyFooter }));
+    await page.getByRole('status').getByText('저장됨', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: '내 것으로 덮어쓰기' }).count(), 0, '충돌 안내가 사라졌다');
-    assert.deepEqual(await read('001.md'), Buffer.from(EXTERNAL), '복구 읽기도 디스크를 바꾸지 않았다');
+    assert.deepEqual(await read('001.md'), Buffer.from(EXTERNAL), '불러오기는 디스크를 바꾸지 않았다');
 
-    // 5) 복구 뒤 실제 입력 → 기존 저장 경로(명시 Ctrl+S: 자동저장 타이머를 막았다)로 원래 id·BOM·CRLF 그대로 저장
+    // 6) 복구 뒤 실제 입력 → 기존 저장 경로(명시 Ctrl+S: 자동저장 타이머를 막았다)로 원래 id·BOM·CRLF 그대로 저장
     await editor(page).click();
     await page.keyboard.press('Control+End');
     await page.keyboard.type(' AFTER');
@@ -226,13 +189,14 @@ test('수락한 [디스크 내용 불러오기]의 읽기가 실패해도: 읽�
     assert.equal(end.creates + end.reissues + end.ais, 0);
     for (const f of ['002.md', '003.md']) assert.deepEqual(await read(f), Buffer.from(files[f]!), `${f} 불변`);
     assert.deepEqual(await readdir(join(dir, 'chapters')), Object.keys(files));
+    assert.deepEqual(asked, [MESSAGE, MESSAGE, MESSAGE]);
     assert.deepEqual(unexpected, [], '예상하지 않은 확인 창이 없다');
   } finally {
     await release(app).catch(() => {});
     await closeWindow(app);
   }
 
-  // 6) 새 격리 앱 재열기: 저장된 본문과 제목
+  // 7) 새 격리 앱 재열기: 저장된 본문과 제목
   const second = await launch(await tempDir('crrf-reopen-ud'));
   try {
     await stubFolderDialog(second.app, dir);

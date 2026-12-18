@@ -55,6 +55,12 @@ export interface ChapterEditorHandle {
   focus(): void;
 }
 
+/** 읽기에 성공해 확인한 화 파일 */
+export interface VerifiedRead {
+  text: string;
+  hash: string;
+}
+
 interface Props {
   file: string;
   /** 이 화를 연 프로젝트의 token. 읽기·쓰기에 함께 보낸다 (프로젝트가 바뀌면 main이 거절한다) */
@@ -70,8 +76,10 @@ interface Props {
   onLoaded?(file: string, projectToken: number, text: string): void;
   /** 이 화의 읽기 상태 (표시 전용: 저장 제어와 무관하다). reading: 처음 열기·[다시 시도]의 읽기 대기, failed: 읽기 실패, ready: 읽어서 편집기가 열렸다. 상태줄이 읽기 전·실패 중에 "저장됨"으로 보이지 않게 한다 */
   onReadState?(state: 'reading' | 'failed' | 'ready'): void;
-  /** 디스크 내용을 다시 불러온다 (부모가 이 컴포넌트를 새로 만든다). outside: 다른 프로그램의 변경 때문에 자동으로 */
-  onReload(outside?: boolean): void;
+  /** 디스크 내용을 다시 불러온다 (부모가 이 컴포넌트를 새로 만든다). outside: 다른 프로그램의 변경 때문에 자동으로. verified: 이미 읽어 확인한 내용 (새 편집기는 다시 읽지 않는다) */
+  onReload(outside?: boolean, verified?: VerifiedRead): void;
+  /** 새로 만들 때 디스크를 읽는 대신 쓸, 직전에 확인한 내용 */
+  preload?: VerifiedRead;
   jump?: Jump | null;
   /** 검색 결과 이동(jump)의 줄이 지금 본문에서 사라졌거나 하나로 정할 수 없다. 아무것도 선택하지 않는다 */
   onMatchMissing?(): void;
@@ -119,9 +127,11 @@ export const ChapterEditor = forwardRef<ChapterEditorHandle, Props>(function Cha
   /** [다시 시도]를 눌러 포커스를 안내 영역으로 옮겨 둔 상태 (재실패로 새 다시 시도 버튼이 나타나면 그 버튼으로 돌려준다) */
   const refocusRetry = useRef(false);
 
+  const [preload] = useState(() => props.preload);
+
   useEffect(() => {
     let cancelled = false;
-    window.loreweave.chapters.read(props.file, props.projectToken).then(
+    (attempt === 0 && preload ? Promise.resolve(preload) : window.loreweave.chapters.read(props.file, props.projectToken)).then(
       ({ text, hash }) => {
         if (cancelled) return;
         // [다시 시도]를 누른 뒤 응답을 기다리는 사이 사용자가 다른 살아있는 컨트롤로 옮겼다면, 편집기의 시작 포커스가 그 선택을 빼앗지 않게 한 번용 표시(keepFocus)로 알린다.
@@ -240,13 +250,70 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
   const recreateFailed = useRef(false);
   /** 충돌 안내의 [차이 보기]: 내 화면과 디스크를 읽기 전용으로 비교한다 */
   const [comparing, setComparing] = useState(false);
+  /** 승인했지만 디스크나 화면의 글이 바뀌었거나 읽지 못해 적용하지 않았다 */
+  const [voided, setVoided] = useState(false);
+  const asking = useRef(false);
+  const alive = useRef(true);
+  const conflictRef = useRef(conflict);
+  conflictRef.current = conflict;
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  /**
+   * 충돌을 푸는 파괴적 선택을 묻고 then을 실행한다. 승인은 물을 때의 화면 글에만 유효하다.
+   * 덮어쓰기의 디스크 변화는 확인 대상 해시로 쓰는 main의 검사가 막는다.
+   * 불러오기는 지금 편집기를 버리기 전에 디스크를 읽어, 읽기에 성공하고 해시가 물을 때의 것일 때만 넘긴다 (파일 감시 알림이 늦어도 글이 먼저 사라지지 않게)
+   */
+  const confirmThen = async (kind: 'reload' | 'overwrite', message: string, diskHash: string, then: (verified?: VerifiedRead) => void) => {
+    if (asking.current) return;
+    asking.current = true;
+    setVoided(false);
+    const shown = version.current;
+    try {
+      if (!(await window.loreweave.app.confirmDiscard(message, kind)) || !alive.current) return;
+      let verified: VerifiedRead | undefined;
+      if (kind === 'reload') {
+        try {
+          const read = await window.loreweave.chapters.read(file, projectToken);
+          openManuscript(read.text); // 열 수 없는 내용이면 여기서 던진다
+          verified = read;
+        } catch {
+          verified = undefined;
+        }
+        if (!alive.current) return;
+        const known = conflictRef.current?.diskHash;
+        // 감시 알림보다 먼저 알게 된 새 내용: 충돌 대상을 갱신해 다음 선택이 그 내용을 묻게 한다
+        if (verified && verified.hash !== diskHash && known === diskHash) {
+          conflictSeq.current++;
+          report({ kind: 'conflict', diskHash: verified.hash });
+        }
+        if (verified?.hash !== diskHash || known !== diskHash) {
+          setVoided(true);
+          return;
+        }
+      }
+      if (version.current !== shown) {
+        setVoided(true);
+        return;
+      }
+      then(verified);
+    } finally {
+      asking.current = false;
+    }
+  };
 
   const report = useCallback(
     (next: SaveStatus, changesOnReopen: number | null = null) => {
       status.current = next;
       if (next.kind !== 'error') recreateFailed.current = false;
       setConflict(next.kind === 'conflict' ? { diskHash: next.diskHash } : null);
-      if (next.kind !== 'conflict') setComparing(false);
+      if (next.kind !== 'conflict') {
+        setComparing(false);
+        setVoided(false);
+      }
       onStatus(next, changesOnReopen);
     },
     [onStatus],
@@ -523,23 +590,25 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
               ? '이 화 파일이 다른 곳에서 지워졌거나 이름이 바뀌었습니다.'
               : '이 화가 다른 프로그램에서 바뀌었습니다. 자동 저장을 멈췄습니다.'}
           </span>
+          {voided && <span>디스크나 화면의 글이 바뀌었거나 디스크를 읽지 못해 아무것도 하지 않았습니다. 다시 골라 주세요.</span>}
           {conflict.diskHash !== null && conflictCopy}
           <button
-            onClick={() => {
+            onClick={async () => {
               // 지금 알려진 디스크 해시(확인 대상)를 먼저 잡는다. 덮어쓰기는 디스크의 외부 수정이 사라지는 동작이라 먼저 확인하고(삭제 충돌의 다시 만들기는 지울 외부 내용이 없어 그대로),
               // 동의하면 그 해시로 기존 저장 경로를 한 번 실행한다: 그 뒤 디스크가 또 바뀌었다면 해시 검사가 막아 새 바이트를 덮지 않고 충돌로 남는다
               const target = conflict.diskHash;
-              if (target !== null && !window.confirm('디스크의 외부 수정이 사라지고 지금 화면의 내용으로 저장됩니다. 계속할까요?')) return;
-              void saveRef.current(target);
+              if (target === null) void saveRef.current(target);
+              else await confirmThen('overwrite', '디스크의 외부 수정이 사라지고 지금 화면의 내용으로 저장됩니다. 계속할까요?', target, () => void saveRef.current(target));
             }}
           >
             {conflict.diskHash === null ? '내 것으로 다시 만들기' : '내 것으로 덮어쓰기'}
           </button>
           {conflict.diskHash !== null && (
             <button
-              onClick={() => {
-                // 미저장 수정이 사라지는 동작이라 먼저 확인한다 (화 이동과 같은 window.confirm). 취소하면 편집기·undo·충돌 안내·디스크는 그대로다
-                if (window.confirm('저장되지 않은 내 수정이 사라지고 디스크 내용을 불러옵니다. 계속할까요?')) onReload();
+              onClick={async () => {
+                // 미저장 수정이 사라지는 동작이라 먼저 확인한다 (화 이동과 같은 main의 확인창). 취소하면 편집기·undo·충돌 안내·디스크는 그대로다
+                const target = conflict.diskHash!;
+                await confirmThen('reload', '저장되지 않은 내 수정이 사라지고 디스크 내용을 불러옵니다. 계속할까요?', target, (verified) => onReload(false, verified));
               }}
             >
               디스크 내용 불러오기 (내 수정은 버림)
