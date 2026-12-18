@@ -303,7 +303,9 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
         } catch (e) {
           if (conflictSeq.current !== seq) return false;
           report({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
-          schedule(RETRY_DELAY_MS);
+          // [내 것으로 다시 만들기]가 실패했을 때는 자동 재시도를 걸지 않는다: 재시도는 이미 없는 파일의 옛 해시로 쓰므로 충돌 안내로 되돌아가 실패 사유가 몇 초 만에 사라진다.
+          // 사용자는 저장 실패 안내의 [다시 저장]·[본문 복사]를 쓰고, 다시 시도하려면 충돌 안내로 돌아온 뒤 [내 것으로 다시 만들기]를 누른다
+          if (expected !== null) schedule(RETRY_DELAY_MS);
           return false;
         }
       })();

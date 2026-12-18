@@ -122,7 +122,15 @@ const diskHashOf = async (path: string) => {
 /** 게시 직전(마지막 해시 확인 뒤, 이름 바꾸기·링크 전) 경쟁을 결정적으로 만들기 위한 시험용 연결점. 제품 코드는 넘기지 않는다 */
 export interface WriteHooks {
   beforePublish?: () => Promise<void>;
+  /** 하드 링크 게시를 대신하는 결함 주입(링크를 지원하지 않는 파일 시스템 흉내). 제품 코드는 넘기지 않는다 */
+  link?: (existing: string, next: string) => Promise<void>;
 }
+
+/** 링크 게시가 이 코드로 끝까지 실패하면 그 위치가 하드 링크를 지원하지 않거나 거부하는 것으로 본다 (EPERM은 권한 거부일 수도 있어 안내에 함께 적는다) */
+const LINK_UNSUPPORTED_CODES = new Set(['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EINVAL', 'EXDEV', 'EPERM']);
+/** 사용자에게 보이는 문구: 원고를 덮지 않았고, 입력은 화면에 남아 있으니 본문을 따로 보관하라고 알린다 (EEXIST가 아닌 링크 실패에만) */
+const LINK_UNSUPPORTED_MESSAGE =
+  '이 위치에서는 원고 파일을 안전하게 새로 만들 수 없어 저장하지 않았습니다. 하드 링크를 지원하지 않거나 권한이 없는 폴더일 수 있습니다. 입력은 화면에 남아 있으니 [본문 복사]로 따로 보관하세요';
 
 /**
  * 임시 파일에 쓰고 fsync한 뒤 이름을 바꾼다(expectedHash가 null이면 이름 바꾸기 대신 하드 링크로 게시한다). 이름 바꾸기 직전마다 디스크가 아직 expectedHash인지 다시 본다:
@@ -158,7 +166,7 @@ async function atomicWrite(path: string, bytes: Uint8Array, expectedHash: string
         if (expectedHash === null) {
           // 파일이 없어야 하는 쓰기: 이름 바꾸기는 Windows에서 그 사이에 생긴 외부 파일을 덮으므로, 이미 있으면 실패하는 하드 링크로 게시한다.
           // 링크를 지원하지 않는 파일 시스템에서는 이름 바꾸기로 대신하지 않고 오류로 끝낸다 (원고를 덮을 수 있는 쪽으로 물러서지 않는다)
-          await link(temp, path);
+          await (hooks?.link ?? link)(temp, path);
           // 게시는 끝났다: 임시 이름 정리가 실패해도 저장 결과를 바꾸지 않는다 (남은 .tmp는 화 목록에 나오지 않는다)
           await rm(temp, { force: true }).catch(() => undefined);
         } else {
@@ -177,7 +185,11 @@ async function atomicWrite(path: string, bytes: Uint8Array, expectedHash: string
           if (attempt >= 5) throw e;
           continue;
         }
-        if (attempt >= 5 || !RETRY_CODES.has(code)) throw e;
+        if (attempt >= 5 || !RETRY_CODES.has(code)) {
+          // rename으로 물러서지 않는다: 원고를 덮을 수 있는 쪽으로 가지 않고, 사용자가 읽을 수 있는 문구로 끝낸다 (원래 오류는 뒤에 붙인다)
+          if (expectedHash === null && LINK_UNSUPPORTED_CODES.has(code)) throw new Error(`${LINK_UNSUPPORTED_MESSAGE} (${(e as Error).message})`);
+          throw e;
+        }
         await sleep(50 * 2 ** attempt);
       }
     }
