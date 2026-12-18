@@ -106,3 +106,9 @@ test('화 제목: YAML이 null·불리언·숫자·날짜로 읽을 값은 따�
   }
   for (const title of ['1화', '100일째', 'null의 밤', 'yes맨', '1.2.3']) assert.equal(setChapterTitle(raw, title), `---\ntitle: ${title}\n---\n본문\n`, title);
 });
+
+test('화 제목: 이미 따옴표로 감싼 제목도 다시 바꾼다', () => {
+  const raw = (value: string) => `---\ntitle: ${value}\n---\n본문\n`;
+  assert.equal(setChapterTitle(setChapterTitle(raw('a'), '1화: 문'), '끝'), raw('끝'));
+  for (const value of ["'''그날'''", '"a \\"b\\""', "'null'", "'문 #2'"]) assert.equal(setChapterTitle(raw(value), '끝'), raw('끝'), value);
+});
