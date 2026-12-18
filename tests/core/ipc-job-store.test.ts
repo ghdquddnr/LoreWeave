@@ -110,8 +110,8 @@ function loadIpc(client: AiClient) {
       choose.push(dir);
       token = ((await handlers.get('projectChoose')!(event)) as { token: number }).token;
     },
-    analyze: (files: string[]) => (handlers.get('aiAnalyze')!(event, files, token) as Promise<{ stopped: string | null; done: number }>),
-    check: (file: string) => (handlers.get('aiRunCheck')!(event, file, token) as Promise<{ checked: boolean; stopped: string | null }>),
+    analyze: (files: string[]) => (handlers.get('aiAnalyze')!(event, files, token, 'gpt-6-luna') as Promise<{ stopped: string | null; done: number }>),
+    check: (file: string) => (handlers.get('aiRunCheck')!(event, file, token, 'gpt-6-luna') as Promise<{ checked: boolean; stopped: string | null }>),
   };
 }
 

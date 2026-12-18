@@ -10,6 +10,9 @@ import ts from 'typescript';
 
 type Handler = (event: unknown, ...args: unknown[]) => unknown;
 
+/** 확인 창에서 승인한 모델 ID (분석·검사 요청이 함께 보낸다. 가짜 설정의 aiModel과 같다) */
+const APPROVED_MODEL = 'gpt-6-luna';
+
 function deferred<T = void>() {
   let resolve!: (v: T) => void;
   let reject!: (e: unknown) => void;
@@ -47,7 +50,7 @@ function loadIpc() {
       BrowserWindow: { fromWebContents: () => ({}) },
       dialog: { showOpenDialog: async () => ({ filePaths: [nextPath], canceled: false }) },
     },
-    '../preload/api.ts': { CHANNELS: new Proxy({}, { get: (_t, key) => key }), STALE_PROJECT: '원고 폴더가 바뀌어 이 요청을 처리하지 않았습니다' },
+    '../preload/api.ts': { CHANNELS: new Proxy({}, { get: (_t, key) => key }), STALE_PROJECT: '원고 폴더가 바뀌어 이 요청을 처리하지 않았습니다', MODEL_CHANGED: '확인한 모델과 지금 설정된 모델이 달라 실행하지 않았습니다' },
     './settings.ts': {
       // 프로젝트 열기·기타 경로는 바로 답하고, runAi의 설정 읽기만 테스트가 풀어 준다
       readSettings: (_dir: string) => later(settingsQueue),
@@ -123,8 +126,8 @@ function loadIpc() {
       token = ((await handlers.get('projectChoose')!({ sender })) as { token: number }).token;
       return token;
     },
-    analyze: (t = token) => handlers.get('aiAnalyze')!({ sender }, ['001.md'], t) as Promise<unknown>,
-    check: (t = token) => handlers.get('aiRunCheck')!({ sender }, '003.md', t) as Promise<unknown>,
+    analyze: (t = token) => handlers.get('aiAnalyze')!({ sender }, ['001.md'], t, APPROVED_MODEL) as Promise<unknown>,
+    check: (t = token) => handlers.get('aiRunCheck')!({ sender }, '003.md', t, APPROVED_MODEL) as Promise<unknown>,
     estimate: (t: number) => handlers.get('aiEstimate')!({ sender }, ['001.md'], t) as Promise<unknown>,
     planCheck: (t: number) => handlers.get('aiPlanCheck')!({ sender }, '003.md', t) as Promise<unknown>,
     cancel: () => handlers.get('aiCancel')!({}),
@@ -138,7 +141,31 @@ function loadIpc() {
 
 const tick = () => new Promise((r) => setImmediate(r));
 const settle = (p: Promise<unknown>) => p.then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e: e instanceof Error ? e.message : String(e) }));
-const ok = { aiSendConsent: true, aiModel: 'gpt-6-luna' };
+const ok = { aiSendConsent: true, aiModel: APPROVED_MODEL };
+
+for (const call of ['aiAnalyze', 'aiRunCheck'] as const) {
+  test(`승인 모델 없음 (${call}): 승인한 모델 ID가 없거나 문자열이 아니면 설정·키를 읽기 전에 거절하고 자리를 잡지 않는다`, { timeout: 10_000 }, async () => {
+    const ipc = loadIpc();
+    const token = await ipc.open();
+    const args = call === 'aiAnalyze' ? [['001.md'], token] : ['003.md', token];
+    for (const model of [undefined, '', 42]) {
+      const r = await settle(ipc.handlers.get(call)!({ sender: { send() {} } }, ...args, model) as Promise<unknown>);
+      assert.equal(r.ok, false);
+      assert.match((r as { e: string }).e, /확인한 모델/);
+    }
+    assert.equal(ipc.settingsQueue.length, 0);
+    assert.equal(ipc.work.length, 0);
+    // 거절은 자리를 잡지 않아, 승인한 모델을 보낸 다음 요청은 정상으로 진행한다
+    const next = settle(call === 'aiAnalyze' ? ipc.analyze() : ipc.check());
+    await tick();
+    ipc.settingsQueue[0]!.resolve(ok);
+    await tick();
+    ipc.keyQueue[0]!.resolve('fake-key');
+    await tick();
+    ipc.work[0]!.finish();
+    assert.equal((await next).ok, true);
+  });
+}
 
 for (const [name, second] of [
   ['분석/분석', 'analyze'],
