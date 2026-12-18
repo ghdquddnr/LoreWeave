@@ -168,3 +168,86 @@ test('화 제목 바꾸기: title 줄만 바뀌고 미저장 입력이 남으며
     await closeWindow(app);
   }
 });
+
+test('화 제목을 바꿔도 본문 실행 취소·다시 실행·커서가 남고, 저장 뒤 다시 열면 새 제목·본문이며, 모르는 사이 바뀐 본문은 다시 읽는다', { timeout: 150_000 }, async () => {
+  const dir = await tempDir('title-undo');
+  await mkdir(join(dir, 'chapters'));
+  const path = join(dir, 'chapters', '001.md');
+  const disk = () => readFile(path, 'utf8');
+  const userData = await tempDir('title-undo-ud');
+  await writeFile(path, doc('옛 제목', '가나다라'));
+  await writeFile(join(dir, 'chapters', '002.md'), TWO);
+  const open = async () => {
+    const launched = await launch(userData);
+    await stubFolderDialog(launched.app, dir);
+    return launched;
+  };
+  let { app, page } = await open();
+  try {
+    await page.getByRole('button', { name: '원고 폴더 열기', exact: true }).click();
+    await nav(page, '옛 제목').click();
+    const line = (text: string) => editor(page).getByText(text, { exact: true }).waitFor();
+    await line('가나다라');
+    // 본문 가운데에 입력하고 커서를 그 자리에 둔 채 제목을 바꾼다
+    // 새 편집기의 시작 포커스가 누른 자리를 되돌리지 않게, 포커스를 받은 뒤에 누르고 선택이 반영될 시간을 둔다
+    await page.waitForTimeout(500);
+    await editor(page).getByText('가나다라').click();
+    await page.waitForTimeout(300);
+    // 누른 키가 선택에 반영된 것을 보고 다음 키를 누른다 (바로 이어 누르면 커서 자리가 흔들린다)
+    const caretAt = (offset: number) => page.waitForFunction((n) => window.getSelection()?.anchorOffset === n, offset);
+    await page.keyboard.press('Home');
+    await caretAt(0);
+    await page.keyboard.press('ArrowRight');
+    await caretAt(1);
+    await page.keyboard.press('ArrowRight');
+    await caretAt(2);
+    await page.keyboard.type('X');
+    await openTitle(page, '새 제목');
+    await input(page).press('Enter');
+    await input(page).waitFor({ state: 'detached' });
+    await eventually('제목과 입력 저장', async () => (await disk()) === doc('새 제목', '가나X다라'));
+    // 편집기를 누르지 않고 바로 친 글자가 같은 자리에 들어간다
+    await page.waitForTimeout(700); // 앞 입력과 다른 실행 취소 묶음
+    await page.keyboard.type('Y');
+    await line('가나XY다라');
+    await page.keyboard.press('Control+z');
+    await line('가나X다라');
+    await page.keyboard.press('Control+z'); // 제목을 바꾸기 전의 입력까지 되돌린다
+    await line('가나다라');
+    await eventually('되돌린 본문 저장(새 제목 유지)', async () => (await disk()) === doc('새 제목', '가나다라'));
+    await page.keyboard.press('Control+y');
+    await page.keyboard.press('Control+y');
+    await line('가나XY다라');
+    await eventually('다시 실행한 본문 저장', async () => (await disk()) === doc('새 제목', '가나XY다라'));
+    assert.equal(await page.locator('.conflict').count(), 0);
+
+    await closeWindow(app);
+    ({ app, page } = await open()); // 마지막 폴더가 자동으로 다시 열린다
+    await nav(page, '새 제목').click();
+    await line('가나XY다라');
+    assert.equal(await readFile(join(dir, 'chapters', '002.md'), 'utf8'), TWO);
+    assert.deepEqual(await readdir(join(dir, 'chapters')), ['001.md', '002.md']);
+
+    // 편집기가 모르는 사이(감시 알림 전) 본문이 바뀐 화의 제목을 바꾸면, 옛 본문을 새 기준으로 저장하지 않고 디스크를 다시 읽는다
+    await app.evaluate(
+      ({ ipcMain }, { path, external }) => {
+        const map = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => Promise<unknown>> })._invokeHandlers;
+        const set = map.get('chapter:set-title')!;
+        map.set('chapter:set-title', (...args: unknown[]) => {
+          process.getBuiltinModule('fs').writeFileSync(path, external);
+          return set(...args);
+        });
+      },
+      { path, external: doc('새 제목', '밖에서 고친 본문') },
+    );
+    await openTitle(page, '셋째 제목');
+    await input(page).press('Enter');
+    await line('밖에서 고친 본문');
+    await input(page).waitFor({ state: 'detached' });
+    await type(page, ' Z');
+    await eventually('외부 본문 위의 저장', async () => (await disk()) === doc('셋째 제목', '밖에서 고친 본문 Z'));
+    assert.equal(await page.locator('.conflict').count(), 0);
+  } finally {
+    await closeWindow(app);
+  }
+});

@@ -46,6 +46,11 @@ export interface ChapterEditorHandle {
   editId(): string | null;
   /** 입력·붙여넣기를 바로 막거나 푼다 (프로젝트를 바꾸는 동안). React 다시 그리기를 기다리지 않는다 */
   setLocked(locked: boolean): void;
+  /**
+   * 이 앱이 머리말만 바꾼 새 파일(text, hash)을 편집기를 다시 만들지 않고 저장 기준으로 삼는다: 본문·실행 취소·선택이 남는다.
+   * 바꾸기 직전 내용(baseHash)이 이 편집기가 알던 것과 다르거나 저장 안 된 것이 있으면 아무것도 바꾸지 않고 false (부모가 다시 읽는다)
+   */
+  adoptHeader(text: string, baseHash: string, hash: string): boolean;
   /** 편집기로 포커스를 돌린다. PM 상태의 선택으로 DOM 선택을 되돌려 놓는다 (팔레트·대화상자를 닫은 뒤) */
   focus(): void;
 }
@@ -212,6 +217,8 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
   onRecreatedRef.current = onRecreated;
   const editorRef = useRef<Editor | null>(null);
   const hash = useRef<string | null>(loaded.hash);
+  /** 저장할 때 본문을 감싸는 BOM·줄바꿈·머리말. 제목 바꾸기가 새 머리말로 바꾼다 */
+  const envelope = useRef(loaded.envelope);
   const version = useRef(0);
   const [instanceId] = useState(() => ++editorInstances);
   const savedVersion = useRef(0);
@@ -275,7 +282,7 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
 
       const target = version.current;
       const seq = conflictSeq.current;
-      const result = serializeManuscript({ envelope: loaded.envelope, doc: editor.getJSON() as Doc });
+      const result = serializeManuscript({ envelope: envelope.current, doc: editor.getJSON() as Doc });
       if (!result.ok) {
         report({ kind: 'error', message: '저장하면 글자 일부가 사라져서 저장하지 않았습니다' });
         return false;
@@ -327,7 +334,7 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
         saving.current = null;
       }
     },
-    [file, projectToken, loaded.envelope, onSaved, report, schedule, isComposing],
+    [file, projectToken, onSaved, report, schedule, isComposing],
   );
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -398,6 +405,12 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
       flush: (options) => saveRef.current(undefined, false, options?.background === true),
       lines: () => (editor ? visibleLines(editor.getJSON() as Doc) : null),
       editId: () => (editor ? `${instanceId}:${version.current}` : null),
+      adoptHeader: (text, baseHash, next) => {
+        if (hash.current !== baseHash || saving.current || version.current !== savedVersion.current || status.current.kind === 'conflict') return false;
+        envelope.current = openManuscript(text).envelope;
+        hash.current = next;
+        return true;
+      },
       // 편집 가능 여부만 바꾸고 변경 알림(onUpdate)은 내지 않는다
       setLocked: (on) => editor?.setEditable(!on, false),
       focus: () => editor?.view.focus(),

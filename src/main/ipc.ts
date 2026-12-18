@@ -418,7 +418,7 @@ export function registerIpc(): void {
       ownWrites.set(file, saved.hash);
       await updateIndex((i) => reindexChapter(i, path, file));
     }
-    return { title: saved.title };
+    return saved;
   });
   ipcMain.handle(CHANNELS.aiStatus, () => aiStatus(true));
   ipcMain.handle(CHANNELS.aiSetKey, async (_e, key: string) => {
