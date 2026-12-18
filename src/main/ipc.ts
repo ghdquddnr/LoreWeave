@@ -235,7 +235,7 @@ interface CloseAttempt {
 }
 
 /** 폐기 확인의 안내 한 줄: 머무르면 글이 남고, 어디서 복사해 둘 수 있는지 */
-const keptTextHint = (stay: string) => `[${stay}]를 고르면 글이 화면에 남습니다. 상태줄이나 충돌 안내의 [본문 복사]로 먼저 보관할 수 있습니다.`;
+const keptTextHint = (stay: string) => `[${stay}]를 고르면 글이 화면에 남습니다. 저장 실패·충돌 안내에 [본문 복사]가 보이면 그것으로 먼저 보관할 수 있습니다.`;
 
 /**
  * 창을 닫기 전에 renderer에 저장할 기회를 준다. renderer가 저장을 마치고 true로 답해야 닫는다 (false는 사용자가 닫기를 취소한 것이다: 창을 그대로 둔다).
