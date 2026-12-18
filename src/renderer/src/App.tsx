@@ -318,9 +318,9 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
     api.project
       .reopenLast()
       .then((p) => p && showProject(p))
-      .catch((e: Error) => fail(e))
+      .catch((e: Error) => failRead(e, '마지막에 연 폴더를 열지 못했습니다: '))
       .finally(() => setStarting(false));
-  }, [showProject, fail]);
+  }, [showProject, failRead]);
 
   const openPalette = () => {
     if (projectRef.current === null) return;
@@ -716,7 +716,8 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
       switchDone.current = new Promise((resolve) => (done = resolve));
       try {
         if (!(await leave())) return;
-        const p = await api.project.choose();
+        // 열기 실패는 읽기 실패다: 쓰기 문구("파일에 쓸 수 없습니다")로 알리면 지금 원고의 저장이 실패한 것처럼 읽힌다
+        const p = await api.project.choose().catch((e: Error) => void failRead(e, '폴더를 열지 못했습니다: '));
         if (p) {
           showProject(p);
           opened = true;
