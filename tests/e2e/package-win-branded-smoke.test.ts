@@ -7,30 +7,17 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from './launch.ts';
 import { chapterButton, editor, ONE, TWO } from './package-launch.ts';
-import { launchBarriered } from './packaged-barrier.ts';
+import { BARRIER_PHASES, launchBarriered } from './packaged-barrier.ts';
 
 const pkg = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')) as { name: string; version: string; main: string };
-const PHASES = ['paused-before-product-main', 'userData-and-argv-verified', 'tools-installed', 'resumed'];
-
-/** 실행 전 argv 검사: userData는 절대경로이고 이 테스트가 방금 만든 임시 폴더이며 실제 기본 프로필(%APPDATA%\<name>)과 무관하다 */
-function assertIsolatedUserData(userData: string): void {
-  assert.ok(isAbsolute(userData), 'userData는 절대경로다');
-  const real = realpathSync.native(userData);
-  const tmp = realpathSync.native(tmpdir());
-  const rel = relative(tmp.toLowerCase(), real.toLowerCase());
-  assert.ok(rel !== '' && !rel.startsWith('..') && !isAbsolute(rel), 'userData는 임시 폴더 안의 새 폴더다');
-  assert.ok(process.env['APPDATA'], 'APPDATA가 있어야 실제 기본 경로와 비교한다');
-  const realDefault = join(process.env['APPDATA']!, pkg.name).toLowerCase();
-  assert.ok(real.toLowerCase() !== realDefault && !real.toLowerCase().startsWith(`${realDefault}\\`), '실제 기본 프로필 경로가 아니다');
-}
 
 const built: { out: string; exe: string; root: string } = { out: '', exe: '', root: '' };
 
@@ -58,8 +45,6 @@ test('브랜드 실행본: 빌드(PE 문자열·아이콘·고지·비ASAR 검�
   // 2) 음성 장벽: --user-data-dir(A)와 기대 경로(B)가 다르면 제품 main을 재개하지 않고 이 테스트가 띄운 프로세스만 끝낸다 (A, B 모두 이 테스트가 만든 임시 폴더)
   const negActual = await tempDir('brsmoke-neg-actual');
   const negExpected = await tempDir('brsmoke-neg-expected');
-  assertIsolatedUserData(negActual);
-  assertIsolatedUserData(negExpected);
   const neg = await launchBarriered(exe, negActual, negExpected);
   const negListing = { actual: await readdir(negActual), expected: await readdir(negExpected) };
   console.error('BRANDED_BARRIER_NEGATIVE', JSON.stringify({ refused: neg.refused, reason: neg.refused ? neg.reason : null, facts: neg.facts, pageTargetsAtRefusal: neg.refused ? neg.pageTargetsAtRefusal : null, listing: negListing }));
@@ -76,13 +61,12 @@ test('브랜드 실행본: 빌드(PE 문자열·아이콘·고지·비ASAR 검�
   await writeFile(join(project, 'chapters', '001.md'), ONE);
   await writeFile(join(project, 'chapters', '002.md'), TWO);
   const userData = await tempDir('brsmoke-userdata');
-  assertIsolatedUserData(userData);
   const first = await launchBarriered(exe, userData, userData);
   assert.equal(first.refused, false, '장벽을 통과해야 한다');
   if (first.refused) return;
   try {
     const { page } = first;
-    assert.deepEqual(first.phases, PHASES, '제품 main 실행 전에 멈춰 실제 userData·argv를 확인한 뒤 재개했다');
+    assert.deepEqual(first.phases, BARRIER_PHASES, '제품 main 실행 전에 멈춰 실제 userData·argv를 확인한 뒤 재개했다');
     assert.equal(first.facts.userData.toLowerCase(), userData.toLowerCase());
     const runtime = JSON.parse((await first.evalMain("(() => { const win = globalThis.__lw.BrowserWindow.getAllWindows()[0]; const p = win.webContents.getLastWebPreferences(); return JSON.stringify({ appPath: globalThis.__lw.app.getAppPath(), execPath: process.execPath, userData: globalThis.__lw.app.getPath('userData'), sandbox: p.sandbox, contextIsolation: p.contextIsolation, nodeIntegration: p.nodeIntegration, webSecurity: p.webSecurity }); })()")) as string) as { appPath: string; execPath: string; userData: string; sandbox: boolean; contextIsolation: boolean; nodeIntegration: boolean; webSecurity: boolean };
     console.error('BRANDED_FACTS', JSON.stringify({ ...first.facts, ...runtime }));
@@ -126,7 +110,7 @@ test('브랜드 실행본: 빌드(PE 문자열·아이콘·고지·비ASAR 검�
   if (second.refused) return;
   try {
     const { page } = second;
-    assert.deepEqual(second.phases, PHASES);
+    assert.deepEqual(second.phases, BARRIER_PHASES);
     await second.stubFolderDialog(project);
     const welcome = page.getByRole('button', { name: '원고 폴더 열기', exact: true });
     const reopenedAutomatically = await Promise.race([chapterButton(page, '첫째 화').waitFor().then(() => true), welcome.waitFor().then(() => false)]);
@@ -157,13 +141,12 @@ test('브랜드 실행본도 상속된 ELECTRON_RENDERER_URL이 있어도 그 �
   const project = await tempDir('brsmoke-guard-project');
   await mkdir(join(project, 'chapters'));
   await writeFile(join(project, 'chapters', '001.md'), ONE);
-  assertIsolatedUserData(userData);
   const launched = await launchBarriered(built.exe, userData, userData, { ELECTRON_RENDERER_URL: url });
   assert.equal(launched.refused, false);
   if (launched.refused) return;
   const { page } = launched;
   try {
-    assert.deepEqual(launched.phases, PHASES);
+    assert.deepEqual(launched.phases, BARRIER_PHASES);
     const facts = JSON.parse((await launched.evalMain("JSON.stringify({ defaultApp: process.defaultApp ?? null, isPackaged: globalThis.__lw.app.isPackaged, envUrl: process.env['ELECTRON_RENDERER_URL'] ?? null })")) as string) as { defaultApp: boolean | null; isPackaged: boolean; envUrl: string | null };
     console.error('BRANDED_GUARD_FACTS', JSON.stringify(facts));
     assert.equal(facts.envUrl, url, '실행본 프로세스가 개발 서버 변수를 실제로 상속했다');

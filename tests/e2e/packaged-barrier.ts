@@ -3,12 +3,33 @@
 //   실제 app.getPath('userData')와 process.argv를 읽어 기대한 합성 임시 경로와 같을 때만 재개(resume)한다. 다르면 재개하지 않고 이 테스트가 띄운 프로세스 트리만 끝낸다 → 제품 main이 시작되지 않는다.
 //   (NODE_OPTIONS=--require 방식은 이름이 바뀐 실행파일에서 적용되지 않음을 관측해 쓰지 않는다. 실패 로그: package-win-branded-smoke 첫 실행.)
 // 보장 범위: 제품 main 실행 경계까지다. Electron/Chromium 자체의 초기화(프로필 파일 생성 등)는 이 장벽보다 먼저 일어나며 막지 못한다. --user-data-dir 없는 실행은 만들지 않는다.
+//   실행파일이 --inspect-brk를 무시하면 멈추지 않으므로 막지 못한다 (연결 실패로 끝내기 전까지 실행된다). 그때를 위해 userData는 실행 전에도 임시 폴더 안인지 확인한다.
 // 통과하면 같은 지점에서 main 쪽 도구(`globalThis.__lw`=electron 모듈, 외부 요청 기록)를 설치한 뒤 재개하고, UI는 CDP(--remote-debugging-port)로 Playwright가 붙는다.
+// Electron 없이 하는 대역 회귀: tests/core/packaged-barrier.test.ts
 
+import assert from 'node:assert/strict';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { readFileSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
+import { isAbsolute, join, relative } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
+
+/** 장벽을 통과한 실행의 BarrierApp.phases 기대값 */
+export const BARRIER_PHASES = ['paused-before-product-main', 'userData-and-argv-verified', 'tools-installed', 'resumed'];
+
+/** 실행 전 검사: userData는 절대경로이고 임시 폴더 안이며 실제 기본 프로필(%APPDATA%\<name>)과 무관하다 */
+function assertIsolatedUserData(userData: string): void {
+  assert.ok(isAbsolute(userData), 'userData는 절대경로다');
+  const real = realpathSync.native(userData);
+  const tmp = realpathSync.native(tmpdir());
+  const rel = relative(tmp.toLowerCase(), real.toLowerCase());
+  assert.ok(rel !== '' && !rel.startsWith('..') && !isAbsolute(rel), 'userData는 임시 폴더 안의 새 폴더다');
+  assert.ok(process.env['APPDATA'], 'APPDATA가 있어야 실제 기본 경로와 비교한다');
+  const { name } = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')) as { name: string };
+  const realDefault = join(process.env['APPDATA']!, name).toLowerCase();
+  assert.ok(real.toLowerCase() !== realDefault && !real.toLowerCase().startsWith(`${realDefault}\\`), 'userData는 실제 기본 프로필 경로가 아니다');
+}
 
 const freePort = () =>
   new Promise<number>((resolve, reject) => {
@@ -144,14 +165,27 @@ const INSTALL_EXPR = `(() => {
  * 실행파일을 제품 main 실행 전에 멈추고 실제 userData·argv를 확인한 뒤 통과할 때만 재개한다.
  * userDataArg는 --user-data-dir로 줄 값, expectedUserData는 장벽이 기대하는 값이다 (둘 다 이 테스트가 만든 합성 임시 경로여야 한다; 음성 검사는 둘을 다르게 준다).
  */
-export async function launchBarriered(exe: string, userDataArg: string, expectedUserData: string, env: Record<string, string> = {}): Promise<BarrierRefused | BarrierApp> {
+export async function launchBarriered(exe: string, userDataArg: string, expectedUserData: string, env: Record<string, string> = {}, spawnApp: typeof spawn = spawn): Promise<BarrierRefused | BarrierApp> {
+  assertIsolatedUserData(userDataArg);
+  assertIsolatedUserData(expectedUserData);
   const debugPort = await freePort();
   const inspectPort = await freePort();
   const childEnv = { ...(process.env as Record<string, string>), ...env };
   if (!('ELECTRON_RENDERER_URL' in env)) delete childEnv['ELECTRON_RENDERER_URL'];
-  const child: ChildProcess = spawn(exe, [`--user-data-dir=${userDataArg}`, '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1', `--remote-debugging-port=${debugPort}`, `--inspect-brk=${inspectPort}`], { cwd: tmpdir(), env: childEnv, stdio: 'ignore' });
-  const exited = new Promise<number | null>((resolve) => child.once('exit', (c) => resolve(c)));
+  delete childEnv['NODE_OPTIONS']; // 상속된 preload는 장벽의 정지보다 먼저 돈다 (Playwright의 _electron.launch도 지운다)
+  const child: ChildProcess = spawnApp(exe, [`--user-data-dir=${userDataArg}`, '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1', `--remote-debugging-port=${debugPort}`, `--inspect-brk=${inspectPort}`], { cwd: tmpdir(), env: childEnv, stdio: 'ignore' });
+  const exited = new Promise<number | null>((resolve) => {
+    child.once('exit', (c) => resolve(c));
+    child.once('error', () => resolve(null)); // 띄우지 못했으면 exit이 오지 않는다
+  });
   let inspector: Inspector | null = null;
+  // 제품 main을 재개하지 않고 끝낼 때의 순서: inspector 연결이 끊기면 멈춰 있던 실행이 이어지므로, 프로세스가 끝난 것을 확인한 *뒤에* 연결을 닫는다
+  const abandon = async () => {
+    killTree(child.pid); // 이 테스트가 띄운 프로세스 트리만
+    child.kill(); // taskkill이 실패해도 main 프로세스는 끝낸다 (이미 끝났으면 아무 일도 없다)
+    await exited;
+    inspector?.close();
+  };
   try {
     inspector = await Inspector.connect(inspectPort);
     debug('inspector-connected');
@@ -172,12 +206,10 @@ export async function launchBarriered(exe: string, userDataArg: string, expected
       } catch {
         pageTargetsAtRefusal = null;
       }
-      inspector.close();
-      killTree(child.pid);
-      await exited;
+      await abandon();
       return { refused: true, facts, reason: argvOk ? 'userData 불일치' : 'argv 불일치', pageTargetsAtRefusal };
     }
-    const phases = ['paused-before-product-main', 'userData-and-argv-verified'];
+    const phases = BARRIER_PHASES.slice(0, 2);
     const installed = await inspector.send('Debugger.evaluateOnCallFrame', { callFrameId: frame, expression: INSTALL_EXPR, returnByValue: true });
     if ((installed.result as { result?: { value?: boolean } } | undefined)?.result?.value !== true) throw new Error(`장벽의 도구 설치 실패: ${JSON.stringify(installed)}`);
     phases.push('tools-installed');
@@ -246,8 +278,7 @@ export async function launchBarriered(exe: string, userDataArg: string, expected
     };
     return handle;
   } catch (e) {
-    inspector?.close();
-    killTree(child.pid);
+    await abandon();
     throw e;
   }
 }
