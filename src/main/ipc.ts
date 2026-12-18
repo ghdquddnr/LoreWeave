@@ -403,10 +403,8 @@ export function registerIpc(): void {
     const path = (await readSettings(userData())).lastProject;
     if (!path) return null;
     // 조용히 첫 화면을 보이면 원고가 사라진 것처럼 읽힌다. 설정의 마지막 폴더는 지우지 않는다 (드라이브를 다시 연결하면 다음 실행에 열린다)
-    if (!(await isDirectory(path))) {
-      throw new Error(`'${basename(path)}' 폴더가 그 자리에 없습니다. 옮겼거나 이름을 바꿨다면 [원고 폴더 열기]로 새 위치를 고르세요: ${path}`);
-    }
-    return openProject(path);
+    // 오류로 던지지 않는다: 폴더 이름이 오류 코드처럼 보이면(예: EDEN) 화면의 오류 분류가 안내를 버린다
+    return (await isDirectory(path)) ? openProject(path) : { missing: path };
   });
 
   ipcMain.handle(CHANNELS.chaptersList, (_e, token: number) => listChapters(requireProject(token)));

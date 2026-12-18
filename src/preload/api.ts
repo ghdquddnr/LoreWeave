@@ -74,8 +74,8 @@ export interface LoreweaveApi {
   project: {
     /** 폴더 선택 창을 띄운다. 취소하면 null */
     choose(): Promise<ProjectOpened | null>;
-    /** 마지막으로 연 폴더를 다시 연다. 없거나 사라졌으면 null */
-    reopenLast(): Promise<ProjectOpened | null>;
+    /** 마지막으로 연 폴더를 다시 연다. 연 적이 없으면 null, 폴더가 그 자리에 없으면 그 경로(missing) */
+    reopenLast(): Promise<ProjectOpened | { missing: string } | null>;
   };
   chapters: {
     /** token: 요청한 화면의 프로젝트 token. 지금 열린 프로젝트가 아니면 거절한다 (다른 프로젝트의 목록을 받지 않게) */

@@ -317,10 +317,15 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
   useEffect(() => {
     api.project
       .reopenLast()
-      .then((p) => p && showProject(p))
+      .then((p) => {
+        if (!p) return;
+        if (!('missing' in p)) return showProject(p);
+        const name = p.missing.split(/[\\/]/).filter(Boolean).pop() ?? p.missing;
+        setError(`마지막에 연 폴더를 열지 못했습니다: '${name}' 폴더가 그 자리에 없습니다. 옮겼거나 이름을 바꿨다면 [원고 폴더 열기]로 새 위치를 고르세요`, p.missing);
+      })
       .catch((e: Error) => failRead(e, '마지막에 연 폴더를 열지 못했습니다: '))
       .finally(() => setStarting(false));
-  }, [showProject, failRead]);
+  }, [showProject, failRead, setError]);
 
   const openPalette = () => {
     if (projectRef.current === null) return;
