@@ -6,7 +6,7 @@ import { basename, join } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { MODELS } from '../core/ai/models.ts';
 import { CHAPTERS_DIR } from '../core/project/chapters.ts';
-import { CHANNELS, MODEL_CHANGED, STALE_PROJECT, type AiStatus, type ProjectOpened } from '../preload/api.ts';
+import { CHANNELS, MODEL_CHANGED, STALE_PROJECT, type AiStatus, type DiscardKind, type ProjectOpened } from '../preload/api.ts';
 import { createOpenAiClient, toAiError } from './ai-client.ts';
 import { MIN_CONFIDENCE } from '../core/ai/detection.ts';
 import { AiStore } from './ai-db.ts';
@@ -237,6 +237,12 @@ interface CloseAttempt {
 /** 폐기 확인의 안내 한 줄: 머무르면 글이 남고, 어디서 복사해 둘 수 있는지 */
 const keptTextHint = (stay: string) => `[${stay}]를 고르면 글이 화면에 남습니다. 저장 실패·충돌 안내에 [본문 복사]가 보이면 그것으로 먼저 보관할 수 있습니다.`;
 
+const DISCARD_DIALOGS: Record<DiscardKind, { title: string; action: string; detail: string }> = {
+  leave: { title: '저장하지 못한 변경이 있습니다', action: '저장하지 않고 계속', detail: keptTextHint('머무르기') },
+  reload: { title: '저장하지 못한 변경이 있습니다', action: '내 수정을 버리고 불러오기', detail: keptTextHint('머무르기') },
+  overwrite: { title: '외부 수정을 덮어씁니다', action: '덮어쓰기', detail: '[머무르기]를 고르면 파일과 화면이 그대로입니다. [차이 보기]로 외부 수정을 먼저 확인할 수 있습니다.' },
+};
+
 /**
  * 창을 닫기 전에 renderer에 저장할 기회를 준다. renderer가 저장을 마치고 true로 답해야 닫는다 (false는 사용자가 닫기를 취소한 것이다: 창을 그대로 둔다).
  * 시간이 지나도 답이 없으면 (저장 지연·renderer 멈춤) 저장 완료도 사용자의 폐기 승인도 아니므로 닫지 않는다: renderer와 무관한 native 안내로 "계속 기다리기"/"닫기 취소"를 묻는다.
@@ -358,17 +364,18 @@ export function guardWindowClose(win: BrowserWindow): void {
 }
 
 export function registerIpc(): void {
-  // 화·프로젝트 이동의 폐기 확인. renderer의 window.confirm은 기본 버튼이 승인(OK)이라 Enter 한 번에 글이 버려졌다
-  ipcMain.handle(CHANNELS.confirmDiscard, async (event, message: string) => {
+  // 이동·충돌 해결의 파괴적 확인. renderer의 window.confirm은 기본 버튼이 승인(OK)이라 Enter 한 번에 글이나 외부 수정이 사라졌다
+  ipcMain.handle(CHANNELS.confirmDiscard, async (event, message: string, kind: DiscardKind) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win) return false;
+    const { title, action, detail } = DISCARD_DIALOGS[kind];
     try {
       const { response } = await dialog.showMessageBox(win, {
         type: 'warning',
-        title: '저장하지 못한 변경이 있습니다',
+        title,
         message,
-        detail: keptTextHint('머무르기'),
-        buttons: ['저장하지 않고 계속', '머무르기'],
+        detail,
+        buttons: [action, '머무르기'],
         defaultId: 1,
         cancelId: 1,
         noLink: true,

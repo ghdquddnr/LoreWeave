@@ -240,13 +240,48 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
   const recreateFailed = useRef(false);
   /** 충돌 안내의 [차이 보기]: 내 화면과 디스크를 읽기 전용으로 비교한다 */
   const [comparing, setComparing] = useState(false);
+  /** 확인창이 떠 있는 사이 디스크나 화면의 글이 바뀌어 승인을 적용하지 않았다 */
+  const [voided, setVoided] = useState(false);
+  const asking = useRef(false);
+  const alive = useRef(true);
+  const conflictRef = useRef(conflict);
+  conflictRef.current = conflict;
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  /**
+   * 충돌을 푸는 파괴적 선택을 묻는다. 승인은 물을 때의 화면 글에만 유효하고(불러오기는 디스크 상태에도), 그 사이 달라졌으면 아무것도 하지 않는다.
+   * 덮어쓰기의 디스크 변화는 확인 대상 해시로 쓰는 main의 검사가 막는다
+   */
+  const approve = async (kind: 'reload' | 'overwrite', message: string, diskHash: string): Promise<boolean> => {
+    if (asking.current) return false;
+    asking.current = true;
+    setVoided(false);
+    const shown = version.current;
+    try {
+      if (!(await window.loreweave.app.confirmDiscard(message, kind)) || !alive.current) return false;
+      if (version.current !== shown || (kind === 'reload' && conflictRef.current?.diskHash !== diskHash)) {
+        setVoided(true);
+        return false;
+      }
+      return true;
+    } finally {
+      asking.current = false;
+    }
+  };
 
   const report = useCallback(
     (next: SaveStatus, changesOnReopen: number | null = null) => {
       status.current = next;
       if (next.kind !== 'error') recreateFailed.current = false;
       setConflict(next.kind === 'conflict' ? { diskHash: next.diskHash } : null);
-      if (next.kind !== 'conflict') setComparing(false);
+      if (next.kind !== 'conflict') {
+        setComparing(false);
+        setVoided(false);
+      }
       onStatus(next, changesOnReopen);
     },
     [onStatus],
@@ -523,13 +558,14 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
               ? '이 화 파일이 다른 곳에서 지워졌거나 이름이 바뀌었습니다.'
               : '이 화가 다른 프로그램에서 바뀌었습니다. 자동 저장을 멈췄습니다.'}
           </span>
+          {voided && <span>확인하는 동안 디스크나 화면의 글이 바뀌어 아무것도 하지 않았습니다. 다시 골라 주세요.</span>}
           {conflict.diskHash !== null && conflictCopy}
           <button
-            onClick={() => {
+            onClick={async () => {
               // 지금 알려진 디스크 해시(확인 대상)를 먼저 잡는다. 덮어쓰기는 디스크의 외부 수정이 사라지는 동작이라 먼저 확인하고(삭제 충돌의 다시 만들기는 지울 외부 내용이 없어 그대로),
               // 동의하면 그 해시로 기존 저장 경로를 한 번 실행한다: 그 뒤 디스크가 또 바뀌었다면 해시 검사가 막아 새 바이트를 덮지 않고 충돌로 남는다
               const target = conflict.diskHash;
-              if (target !== null && !window.confirm('디스크의 외부 수정이 사라지고 지금 화면의 내용으로 저장됩니다. 계속할까요?')) return;
+              if (target !== null && !(await approve('overwrite', '디스크의 외부 수정이 사라지고 지금 화면의 내용으로 저장됩니다. 계속할까요?', target))) return;
               void saveRef.current(target);
             }}
           >
@@ -537,9 +573,10 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
           </button>
           {conflict.diskHash !== null && (
             <button
-              onClick={() => {
-                // 미저장 수정이 사라지는 동작이라 먼저 확인한다 (화 이동과 같은 window.confirm). 취소하면 편집기·undo·충돌 안내·디스크는 그대로다
-                if (window.confirm('저장되지 않은 내 수정이 사라지고 디스크 내용을 불러옵니다. 계속할까요?')) onReload();
+              onClick={async () => {
+                // 미저장 수정이 사라지는 동작이라 먼저 확인한다 (화 이동과 같은 main의 확인창). 취소하면 편집기·undo·충돌 안내·디스크는 그대로다
+                const target = conflict.diskHash!;
+                if (await approve('reload', '저장되지 않은 내 수정이 사라지고 디스크 내용을 불러옵니다. 계속할까요?', target)) onReload();
               }}
             >
               디스크 내용 불러오기 (내 수정은 버림)
