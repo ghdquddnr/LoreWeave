@@ -113,9 +113,8 @@ test('이 화 검사: 먼저 분석할 화와 비용을 확인받고, 문제 가
     assert.equal(await again.getByText(/먼저 분석할 화/).count(), 0);
     const sentBefore = fake.requests.length;
     await again.getByRole('button', { name: '실행', exact: true }).click();
-    await page.waitForFunction(() => !document.querySelector('.run-confirm'));
-    const deadline = Date.now() + 10_000;
-    while (fake.requests.length === sentBefore && Date.now() < deadline) await page.waitForTimeout(50);
+    // 새 요약(먼저 분석한 화 없음)이 뜨면 요청과 결과 저장이 끝났다
+    await page.getByText(/검사 완료: 문제 가능성 \d+개[^·]*· \$[\d.]+(?!.*먼저 분석한)/).waitFor();
     const sent = fake.requests.slice(sentBefore).filter((r) => r.path.endsWith('/responses'));
     assert.equal(sent.length, 1);
     assert.match(JSON.stringify(sent[0].body), /<chapter n=\\"3\\">.*스물두 살입니다/);
