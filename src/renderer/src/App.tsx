@@ -317,10 +317,15 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
   useEffect(() => {
     api.project
       .reopenLast()
-      .then((p) => p && showProject(p))
+      .then((p) => {
+        if (!p) return;
+        if (!('missing' in p)) return showProject(p);
+        const name = p.missing.split(/[\\/]/).filter(Boolean).pop() ?? p.missing;
+        setError(`마지막에 연 폴더를 열지 못했습니다: '${name}' 폴더가 그 자리에 없습니다. 옮겼거나 이름을 바꿨다면 [원고 폴더 열기]로 새 위치를 고르세요`, p.missing);
+      })
       .catch((e: Error) => failRead(e, '마지막에 연 폴더를 열지 못했습니다: '))
       .finally(() => setStarting(false));
-  }, [showProject, failRead]);
+  }, [showProject, failRead, setError]);
 
   const openPalette = () => {
     if (projectRef.current === null) return;
@@ -1032,9 +1037,15 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
                 keepFocus={keepFocus}
               />
             ) : (
-              <p className="editor-message">
-                {project.list.chapters.length === 0 ? '아직 화가 없습니다. 왼쪽 위의 [+ 새 화]로 첫 화를 만드세요.' : '왼쪽에서 화를 고르거나 새 화를 만드세요.'}
-              </p>
+              <div className="editor-message">
+                <p>{project.list.chapters.length === 0 ? '아직 화가 없습니다. 왼쪽 위의 [+ 새 화]로 첫 화를 만드세요.' : '왼쪽에서 화를 고르거나 새 화를 만드세요.'}</p>
+                {project.list.chapters.length === 0 && !!project.looseFiles && (
+                  <p>
+                    기존 원고를 열려던 것이라면: 화는 연 폴더 안 `chapters/`에서 읽는데, 이 폴더 바로 안에 .md 파일이 {project.looseFiles}개 있습니다. `chapters` 폴더를
+                    골랐다면 [열기]로 그 상위 폴더를 여세요.
+                  </p>
+                )}
+              </div>
             )}
           </main>
         </section>

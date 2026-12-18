@@ -57,7 +57,7 @@ function loadIpc() {
       updateSettings: async () => {},
     },
     './secrets.ts': { loadApiKey: () => later(keyQueue) },
-    './project-files.ts': { listChapters: async () => [], chapterFileNames: async () => [] },
+    './project-files.ts': { listChapters: async () => ({ chapters: [], duplicateIds: [] }), chapterFileNames: async () => [], looseChapterFileCount: async () => 0 },
     './watch.ts': { watchChapters: () => () => {} },
     './index-db.ts': { INDEX_DIR: '.index', ManuscriptIndex: { open: () => ({ close() {} }) } },
     './indexer.ts': { syncIndex: async () => {} },

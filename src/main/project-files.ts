@@ -99,6 +99,16 @@ export async function listChapters(root: string): Promise<ChapterList> {
   return { chapters, duplicateIds: findDuplicateIds(chapters) };
 }
 
+/** 폴더 바로 안(`chapters/` 밖)의 `.md` 파일 수. 안내용이라 읽지 못하면 0 (열기를 실패시키지 않는다) */
+export async function looseChapterFileCount(root: string): Promise<number> {
+  try {
+    const entries = await readdir(root, { withFileTypes: true });
+    return entries.filter((e) => e.isFile() && isChapterFileName(e.name)).length;
+  } catch {
+    return 0;
+  }
+}
+
 /** 디스크에 있는 화 파일의 해시. 파일이 없으면 null */
 export async function chapterHash(root: string, file: string): Promise<string | null> {
   const bytes = await readBytes(chapterPath(root, file));

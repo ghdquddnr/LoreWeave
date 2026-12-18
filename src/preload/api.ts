@@ -27,6 +27,8 @@ export interface ProjectOpened {
   token: number;
   /** 열기는 성공했지만 다음 실행 때 다시 열 폴더로 기억하지 못했다 (설정 저장 실패의 오류 문구) */
   rememberError?: string;
+  /** 화가 하나도 없을 때만: `chapters/`가 아니라 연 폴더 바로 안에 있는 `.md` 파일 수 (`chapters` 폴더 자체를 고른 경우 등) */
+  looseFiles?: number;
 }
 
 /** 요청한 프로젝트가 지금 열린 프로젝트가 아닐 때 main이 돌려주는 오류 문구 */
@@ -72,8 +74,8 @@ export interface LoreweaveApi {
   project: {
     /** 폴더 선택 창을 띄운다. 취소하면 null */
     choose(): Promise<ProjectOpened | null>;
-    /** 마지막으로 연 폴더를 다시 연다. 없거나 사라졌으면 null */
-    reopenLast(): Promise<ProjectOpened | null>;
+    /** 마지막으로 연 폴더를 다시 연다. 연 적이 없으면 null, 폴더가 그 자리에 없으면 그 경로(missing) */
+    reopenLast(): Promise<ProjectOpened | { missing: string } | null>;
   };
   chapters: {
     /** token: 요청한 화면의 프로젝트 token. 지금 열린 프로젝트가 아니면 거절한다 (다른 프로젝트의 목록을 받지 않게) */
