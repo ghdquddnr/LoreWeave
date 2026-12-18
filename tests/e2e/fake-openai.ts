@@ -39,7 +39,7 @@ export function defaultClientError(e: NodeJS.ErrnoException, socket: Socket): vo
 }
 
 /** reply: Responses API 호출마다 돌려줄 추출 결과 (JSON으로 직렬화해 output_text에 넣는다). 끝나지 않는 Promise면 응답을 붙잡는다 */
-export async function startFakeOpenAi(reply: (user: string) => unknown): Promise<FakeOpenAi> {
+export async function startFakeOpenAi(reply: (user: string) => unknown, o: { omitUsage?: () => boolean } = {}): Promise<FakeOpenAi> {
   const requests: FakeRequest[] = [];
   const server: Server = createServer(async (req, res) => {
     const raw = await readBody(req);
@@ -65,7 +65,7 @@ export async function startFakeOpenAi(reply: (user: string) => unknown): Promise
               content: [{ type: 'output_text', text, annotations: [] }],
             },
           ],
-          usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 800, total_tokens: 1800 },
+          usage: o.omitUsage?.() ? null : { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 800, total_tokens: 1800 },
         }),
       );
       return;

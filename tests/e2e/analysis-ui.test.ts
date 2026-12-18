@@ -105,8 +105,9 @@ test('분석 뒤 고친 화는 "바뀜"으로 표시되고, 남은 화 분석은
 
 test('부분 실패와 실행 중 취소: 저장한 화 수만 분석으로 세고, 응답 없이 끝난 요청은 비용에서 빠졌다고 알린다', { timeout: 90_000 }, async () => {
   let hang = false;
+  let noUsage = false;
   // 001은 형식이 틀린 응답(200)으로 실패, 002는 성공. hang이면 응답하지 않는다
-  const own = await startFakeOpenAi((user) => (hang ? new Promise(() => undefined) : user.includes('n="1"') ? {} : { summary: '요약', entities: [], facts: [] }));
+  const own = await startFakeOpenAi((user) => (hang ? new Promise(() => undefined) : user.includes('n="1"') && !noUsage ? {} : { summary: '요약', entities: [], facts: [] }), { omitUsage: () => noUsage });
   const dir = await tempDir('analysis-partial');
   await mkdir(join(dir, 'chapters'));
   for (const n of ['1', '2']) await writeFile(join(dir, 'chapters', `00${n}.md`), `# ${n}화\n\n본문 ${n}\n`);
@@ -142,6 +143,14 @@ test('부분 실패와 실행 중 취소: 저장한 화 수만 분석으로 세�
     // 취소한 화는 [실패한 화 다시 분석]이 아니라 [남은 화 분석]으로 다시 시킨다
     await page.getByRole('button', { name: '남은 화 분석 (1)' }).waitFor();
     assert.equal(await slot.getByRole('button', { name: /^실패한 화/ }).count(), 0);
+
+    // 사용량 없는 정상 응답: 결과는 저장하고, 0원이 아니라 비용을 모른다고 알린다
+    hang = false;
+    noUsage = true;
+    await page.getByRole('button', { name: '남은 화 분석 (1)' }).click();
+    await confirm.getByRole('button', { name: '실행', exact: true }).click();
+    await slot.getByText(/화 1개 분석 · \$0\.0000 · 비용을 모르는 채 끝난 요청 1건/).waitFor();
+    await page.getByRole('button', { name: '남은 화 분석 (0)' }).waitFor();
   } finally {
     await closeWindow(app);
     await own.close();
