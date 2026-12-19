@@ -54,7 +54,13 @@ test('긴 화를 스크롤한 채 충돌이 나도 복구 버튼이 보이고 �
     const recreate = (await page.getByRole('button', { name: '내 것으로 다시 만들기' }).boundingBox())!;
     await page.mouse.click(recreate.x + recreate.width / 2, recreate.y + recreate.height / 2);
     await page.locator('.conflict').waitFor({ state: 'detached', timeout: 10_000 });
-    assert.match(await readFile(file, 'utf8'), /0번째 줄입니다\. 내 글/);
+    // 배너는 저장을 시작할 때 사라진다: 파일이 다시 생길 때까지 기다린다
+    let saved = '';
+    for (let i = 0; i < 100 && !saved; i++) {
+      saved = await readFile(file, 'utf8').catch(() => '');
+      if (!saved) await page.waitForTimeout(50);
+    }
+    assert.match(saved, /0번째 줄입니다\. 내 글/);
   } finally {
     await closeWindow(app);
   }
