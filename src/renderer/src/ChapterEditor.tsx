@@ -75,6 +75,8 @@ interface Props {
    * 이 호출의 문제는 이미 성공한 저장을 실패로 바꾸지 않는다 (호출은 오류를 삼킨다)
    */
   onRecreated?(file: string, projectToken: number): void;
+  /** [내 것으로 덮어쓰기]가 바꾸기 전 파일을 남겼다 */
+  onKept?(name: string): void;
   /** 이 화를 디스크에서 읽는 데 성공했다 (처음 열기·[디스크 내용 불러오기]·외부 변경 재읽기·[다시 시도]). 읽은 파일 내용으로 표시 제목을 맞추는 데 쓴다. 실패·취소된 읽기는 부르지 않는다 */
   onLoaded?(file: string, projectToken: number, text: string): void;
   /** 이 화의 읽기 상태 (표시 전용: 저장 제어와 무관하다). reading: 처음 열기·[다시 시도]의 읽기 대기, failed: 읽기 실패, ready: 읽어서 편집기가 열렸다. 상태줄이 읽기 전·실패 중에 "저장됨"으로 보이지 않게 한다 */
@@ -227,11 +229,13 @@ function focusEditorUnlessTyping(target: Editor, keepFocus?: { current: HTMLElem
 let editorInstances = 0;
 
 const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>(function LoadedEditor(
-  { file, projectToken, loaded, onStatus, onSaved, onRecreated, onReload, jump, onQuoteMissing, onMatchMissing, locked = false, marks, onReady, keepFocus, conflictCopy, onCopyBody },
+  { file, projectToken, loaded, onStatus, onSaved, onRecreated, onKept, onReload, jump, onQuoteMissing, onMatchMissing, locked = false, marks, onReady, keepFocus, conflictCopy, onCopyBody },
   ref,
 ) {
   const onRecreatedRef = useRef(onRecreated);
   onRecreatedRef.current = onRecreated;
+  const onKeptRef = useRef(onKept);
+  onKeptRef.current = onKept;
   const editorRef = useRef<Editor | null>(null);
   const hash = useRef<string | null>(loaded.hash);
   /** 저장할 때 본문을 감싸는 BOM·줄바꿈·머리말. 제목 바꾸기가 새 머리말로 바꾼다 */
@@ -382,6 +386,8 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
             result.text,
             expected === undefined ? hash.current : expected,
             projectToken,
+            // 문자열 expected는 [내 것으로 덮어쓰기]뿐이다: 바꾸기 전 파일을 남긴다
+            typeof expected === 'string',
           );
           // 덮어쓰기를 골랐는데 그사이 디스크가 바뀌어 쓰지 않았다면 알린다: 조용히 안내만 남으면 같은 선택을 다시 눌러 보지 못한 새 내용을 지운다
           if (write.status === 'conflict' && typeof expected === 'string') setVoided(true);
@@ -396,6 +402,7 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
           onSaved(result.text);
           const clean = version.current === target;
           report(clean ? { kind: 'saved' } : { kind: 'unsaved' }, result.changesOnReopen);
+          if (write.kept) onKeptRef.current?.(write.kept);
           if (!clean) schedule(AUTOSAVE_DELAY_MS);
           // expected === null은 이름이 바뀌거나 지워진 화를 [내 것으로 다시 만들기]로 저장한 경우뿐이다 (자동 저장·덮어쓰기는 undefined·해시)
           if (expected === null) {
@@ -607,7 +614,7 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
           <span>
             {conflict.diskHash === null
               ? '이 화 파일이 다른 곳에서 지워졌거나 이름이 바뀌었습니다.'
-              : '이 화가 다른 프로그램에서 바뀌었습니다. 자동 저장을 멈췄습니다.'}
+              : '이 화가 다른 프로그램에서 바뀌었습니다. 자동 저장을 멈췄습니다. 파일 이름이나 순서를 바꿨다면 이 파일에는 다른 화가 들어 있을 수 있으니 [차이 보기]로 확인하세요.'}
           </span>
           {voided && <span>디스크나 화면의 글이 바뀌었거나 디스크를 읽지 못해 아무것도 하지 않았습니다. 다시 골라 주세요.</span>}
           {conflict.diskHash !== null && conflictCopy}
@@ -617,7 +624,7 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
               // 동의하면 그 해시로 기존 저장 경로를 한 번 실행한다: 그 뒤 디스크가 또 바뀌었다면 해시 검사가 막아 새 바이트를 덮지 않고 충돌로 남는다
               const target = conflict.diskHash;
               if (target === null) void saveRef.current(target);
-              else await confirmThen('overwrite', '디스크의 외부 수정이 사라지고 지금 화면의 내용으로 저장됩니다. 계속할까요?', target, () => void saveRef.current(target));
+              else await confirmThen('overwrite', '지금 디스크의 파일(다른 화일 수 있습니다)이 화면의 글로 바뀝니다. 바꾸기 전 파일은 chapters 폴더에 .bak 사본으로 남깁니다. 계속할까요?', target, () => void saveRef.current(target));
             }}
           >
             {conflict.diskHash === null ? '내 것으로 다시 만들기' : '내 것으로 덮어쓰기'}
