@@ -437,6 +437,8 @@ test('같은 프로젝트에서 두 화를 연달아 복구하고 첫 목록 스
     assert.equal(await footerError(page).count(), 0, '안내 정리');
     assert.equal(await reread(page).count(), 0, '재시도 단추 정리');
     await list(page).getByRole('button', { name: 'TWO' }).nth(1).click();
+    // 화 전환은 파일 확인 뒤에 일어나므로 경로가 바뀌기를 기다린다
+    await page.locator('.file-path').filter({ hasText: 'chapters/004.md' }).waitFor({ timeout: 5_000 });
     assert.equal(await page.locator('.file-path').innerText(), 'chapters/004.md');
     await editor(page).getByText('KEEP_A', { exact: true }).waitFor();
     assert.equal((await hooks(app)).writes, 2, '복구 쓰기는 두 번(화마다 한 번)');

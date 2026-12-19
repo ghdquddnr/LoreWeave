@@ -49,7 +49,7 @@ test('preload API가 노출되고, 프로젝트를 열기 전에는 파일 요�
     namespaces: ['ai', 'app', 'appearance', 'chapters', 'project'],
     appearance: ['bootstrap', 'onSystemDarkChange', 'rendererReady', 'update'],
     project: ['choose', 'reopenLast'],
-    chapters: ['create', 'list', 'onChangedOutside', 'read', 'reissueId', 'search', 'setTitle', 'write'],
+    chapters: ['create', 'hash', 'list', 'onChangedOutside', 'read', 'reissueId', 'search', 'setTitle', 'write'],
     app: ['confirmDiscard', 'onBeforeClose', 'onCloseCancelled', 'replyClose', 'unsavedClose'],
     // 키를 읽어 오는 함수는 없다
     ai: [

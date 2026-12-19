@@ -350,7 +350,18 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
       const editor = editorRef.current;
       // 지워지거나 이름이 바뀐 화(충돌)와 다시 만들기 실패는 고친 것이 없어도 화면의 글이 그 파일에 없다: 저장됨으로 답해 조용히 버리게 하지 않는다
       const offDisk = status.current.kind === 'conflict' || recreateFailed.current;
-      if (!editor || (version.current === savedVersion.current && expected === undefined && !offDisk)) return true;
+      if (!editor) return true;
+      if (version.current === savedVersion.current && expected === undefined && !offDisk) {
+        if (auto || background) return true;
+        // 감시 알림이 누락된 삭제·이름 변경: 화면의 글이 유일한 사본일 수 있으니 떠나기 전에 파일이 있는지 본다. 없을 때만 충돌로 알리고, 확인하지 못한 것은 삭제로 치지 않는다
+        const missing = await window.loreweave.chapters.hash(file, projectToken).then((h) => h === null, () => false);
+        // 확인하는 사이 입력·저장·충돌 알림이 있었으면 그 상태로 다시 판정한다
+        if (version.current !== savedVersion.current || saving.current || status.current.kind === 'conflict') return saveRef.current(expected, auto, background);
+        if (!missing) return true;
+        conflictSeq.current++;
+        report({ kind: 'conflict', diskHash: null });
+        return false;
+      }
       if (status.current.kind === 'conflict' && expected === undefined) return false;
       if (timer.current) clearTimeout(timer.current);
 
