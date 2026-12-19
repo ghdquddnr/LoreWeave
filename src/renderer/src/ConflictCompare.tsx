@@ -111,7 +111,18 @@ export function ConflictCompare({ file, projectToken, diskHash, editor, onCopy }
   const stats = view.kind === 'ready' && view.ops ? diffStats(view.ops) : null;
 
   return (
-    <section ref={section} className="compare" aria-label="내 화면과 디스크의 차이">
+    <section
+      ref={section}
+      className="compare"
+      aria-label="내 화면과 디스크의 차이"
+      onFocus={(e) => {
+        // 키보드로 옮긴 포커스가 고정된 충돌 안내 뒤에 가리면 안내 아래로 내린다 (마우스 클릭 중에는 화면을 움직이지 않는다)
+        const pane = section.current?.closest('.editor-pane');
+        const banner = pane?.querySelector('.conflict');
+        if (!pane || !banner || !e.target.matches(':focus-visible')) return;
+        pane.scrollTop -= Math.max(0, banner.getBoundingClientRect().bottom - e.target.getBoundingClientRect().top);
+      }}
+    >
       <header>
         <strong>내 화면 ↔ 디스크 차이</strong>
         {stats && (

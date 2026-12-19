@@ -58,6 +58,20 @@ test('스크롤한 채 [차이 보기]를 누르면 비교가 화면 안에 열�
     await page.keyboard.press('Tab');
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), '다시 비교');
 
+    // 200%: 바뀐 줄을 보이려고 올린 뒤에도 Tab으로 옮긴 비교 버튼이 안내 뒤에 가리지 않는다
+    await page.getByRole('button', { name: '차이 닫기' }).click();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.setZoomFactor(2));
+    await page.waitForTimeout(300);
+    await scroll();
+    await open.focus();
+    await page.keyboard.press('Enter');
+    await page.locator('.diff .diff-add').waitFor({ state: 'attached' });
+    for (const [key, name] of [['Tab', '다시 비교'], ['Tab', '내 내용 복사'], ['Shift+Tab', '다시 비교']] as const) {
+      await page.keyboard.press(key);
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent), name);
+      assert.equal(await visible(page, '.compare button:focus'), true, `200%: 포커스된 [${name}]`);
+    }
+
     assert.equal(await readFile(file, 'utf8'), OUTSIDE, '보기만으로는 디스크 불변');
     assert.match(await page.locator('.ProseMirror').innerText(), /40번째 줄입니다\. 내 글/);
     assert.equal(await page.locator('.conflict').count(), 1, '충돌은 그대로');
