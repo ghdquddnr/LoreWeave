@@ -57,10 +57,9 @@ for (const c of cases) {
       assert.equal(await readFile(at('001.md'), 'utf8'), c.one.replace('Alpha text', 'Alpha text MINE'));
       assert.equal(await readFile(at('003.md'), 'utf8'), c.one);
       const files = await readdir(join(dir, 'chapters'));
-      const kept: string[] = [];
-      for (const f of files) if ((await readFile(at(f), 'utf8')) === c.two) kept.push(f);
-      assert.equal(kept.length, 1, `바꾸기 전 파일이 하나 남는다: ${files.join(', ')}`);
-      assert.ok(!kept[0]!.endsWith('.md'), '사본은 화 파일이 아니다');
+      const kept = files.filter((f) => !f.endsWith('.md'));
+      assert.equal(kept.length, 1, `바꾸기 전 파일 하나만 남고 일반 저장은 사본을 만들지 않는다: ${files.join(', ')}`);
+      assert.equal(await readFile(at(kept[0]!), 'utf8'), c.two);
       // 사본의 이름을 확인창이 예고하고 저장 뒤 알림이 다시 알려 준다
       await page.locator('footer.statusbar .notice').getByText(kept[0]!, { exact: false }).waitFor();
       assert.match(banner, /다른 화/);
