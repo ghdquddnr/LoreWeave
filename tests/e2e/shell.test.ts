@@ -292,6 +292,7 @@ test('프로젝트 전환·같은 폴더 다시 열기: 탭이 새로 시작되�
     await explorerChapter(page, 'BETA').click();
     // 고친 것이 없는 화를 떠날 때 파일이 있는지 확인하고 옮기므로 탭은 조금 뒤에 늘어난다
     await page.waitForFunction(() => document.querySelectorAll('[role="tab"]').length === 2, undefined, { timeout: 5_000 });
+    assert.equal((await tabs(page)).length, 2);
 
     // 같은 폴더 다시 열기: 탭은 첫 화 하나로 돌아간다
     await openAgain(app, page, b);
