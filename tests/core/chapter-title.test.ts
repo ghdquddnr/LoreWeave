@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { chapterInfo, readFrontmatterFields, setChapterTitle } from '../../src/core/project/chapters.ts';
-import { retitleChapter } from '../../src/main/project-files.ts';
+import { chapterHash, retitleChapter } from '../../src/main/project-files.ts';
 
 const BOM = '\uFEFF';
 const doc = (eol: string, title: string, bom = BOM) => `${bom}---${eol}id: one${eol}# 메모${eol}title: ${title}${eol}pov: 하나${eol}---${eol}본문 **그대로**${eol}${eol}끝${eol}`;
@@ -58,9 +58,24 @@ async function project(text: string) {
 test('화 제목 저장: 파일 이름은 그대로고 title 줄만 디스크에 쓴다', async () => {
   const dir = await project(doc('\r\n', '옛'));
   const path = join(dir, 'chapters', '001.md');
-  assert.equal((await retitleChapter(dir, '001.md', '새')).title, '새');
+  assert.equal((await retitleChapter(dir, '001.md', '새', (await chapterHash(dir, '001.md'))!)).title, '새');
   assert.equal(await readFile(path, 'utf8'), doc('\r\n', '새'));
   assert.deepEqual(await readdir(join(dir, 'chapters')), ['001.md']);
+});
+
+test('화 제목 저장: 편집기가 아는 해시와 디스크가 다르면 id가 없거나 같아도 바이트를 바꾸지 않는다', async () => {
+  for (const [known, now] of [
+    ['# One\n\nAlpha\n', '# Two\n\nBeta\n'],
+    [doc('\r\n', '옛'), doc('\r\n', '다른 화')],
+  ] as const) {
+    const dir = await project(known);
+    const path = join(dir, 'chapters', '001.md');
+    const hash = (await chapterHash(dir, '001.md'))!;
+    await writeFile(path, now);
+    await assert.rejects(retitleChapter(dir, '001.md', '새', hash), /화면에 연 내용과 파일이 달라/);
+    assert.equal(await readFile(path, 'utf8'), now);
+    assert.deepEqual(await readdir(join(dir, 'chapters')), ['001.md']);
+  }
 });
 
 test('화 제목: title 키가 둘이거나 알아볼 수 없는 표기면 값이 같거나 비어 있어도 바꾸지 않는다', () => {

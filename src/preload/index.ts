@@ -24,7 +24,7 @@ const api: LoreweaveApi = {
     create: (token) => ipcRenderer.invoke(CHANNELS.chapterCreate, token),
     search: (query, token) => ipcRenderer.invoke(CHANNELS.chaptersSearch, query, token),
     reissueId: (file, token) => ipcRenderer.invoke(CHANNELS.chapterReissueId, file, token),
-    setTitle: (file, title, token) => ipcRenderer.invoke(CHANNELS.chapterSetTitle, file, title, token),
+    setTitle: (file, title, knownHash, token) => ipcRenderer.invoke(CHANNELS.chapterSetTitle, file, title, knownHash, token),
     onChangedOutside(listener) {
       const handler = (_e: Electron.IpcRendererEvent, change: { file: string; hash: string | null }) => listener(change);
       ipcRenderer.on(CHANNELS.chapterChangedOutside, handler);
