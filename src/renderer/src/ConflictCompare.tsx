@@ -5,7 +5,7 @@
 //   - 디스크 파일이 지워졌거나 UTF-8이 아니어서 읽을 수 없으면 비교하지 않고 이유를 알린다
 
 import type { Editor } from '@tiptap/core';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Doc } from '../../core/manuscript/doc.ts';
 import { collapseContext, diffLines, diffStats, type DiffOp } from '../../core/diff.ts';
 import { openManuscript } from '../../core/manuscript/index.ts';
@@ -30,6 +30,11 @@ type View =
 
 const show = (text: string) => (text === '' ? '(빈 줄)' : text);
 
+/** from 줄부터 to 줄까지가 box의 [top, bottom] 아래로 밀려 있으면 필요한 만큼만 올린다 (from이 top 위로 넘어가지 않게) */
+function raise(box: Element, from: Element, to: Element, top: number, bottom: number): void {
+  box.scrollTop += Math.max(0, Math.min(to.getBoundingClientRect().bottom - bottom, from.getBoundingClientRect().top - top));
+}
+
 export function ConflictCompare({ file, projectToken, diskHash, editor, onCopy }: Props) {
   const [view, setView] = useState<View>({ kind: 'loading' });
   /** 디스크를 다시 읽는 중 (이미 비교나 오류가 보이는 상태에서의 다시 비교·새 해시 읽기). 가장 최근 요청이 끝날 때만 풀린다 */
@@ -37,6 +42,30 @@ export function ConflictCompare({ file, projectToken, diskHash, editor, onCopy }
   /** 위쪽의 항상 살아있는 [다시 비교]: 오류 안내 안의 [다시 비교]가 읽는 동안 사라질 때 포커스가 잃어지지 않게 받는다 */
   const headerReload = useRef<HTMLButtonElement>(null);
   const seq = useRef(0);
+  // 비교는 충돌 안내 바로 아래(원고 위)에 열린다: 원고를 스크롤한 채 열면 화면 위쪽이라 안 보이므로 편집 영역을 맨 위로 보낸다 (열 때 한 번)
+  const section = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    section.current?.closest('.editor-pane')?.scrollTo({ top: 0 });
+  }, []);
+  // 처음 비교가 준비되면 첫 바뀐 줄(과 바로 이어진 상대편 줄)까지 보이게 한다: 긴 문단은 목록 안에서, 확대한 좁은 창은 편집 영역에서 밀린다
+  const revealed = useRef(false);
+  useLayoutEffect(() => {
+    if (view.kind !== 'ready' || revealed.current) return;
+    revealed.current = true;
+    const list = section.current?.querySelector('.diff');
+    const first = list?.querySelector('.diff-del, .diff-add');
+    const pane = section.current?.closest('.editor-pane');
+    if (!list || !first || !pane) return;
+    const next = first.nextElementSibling;
+    const last = next?.matches('.diff-del, .diff-add') ? next : first;
+    const box = list.getBoundingClientRect();
+    raise(list, first, last, box.top, box.bottom);
+    // 고정된 충돌 안내가 덮는 높이 아래로만 올린다
+    const banner = pane.querySelector('.conflict')?.getBoundingClientRect();
+    const edge = pane.getBoundingClientRect();
+    raise(pane, first, last, banner?.bottom ?? edge.top, edge.bottom);
+  }, [view]);
+
   const load = useCallback(async () => {
     const mine = ++seq.current;
     setRefreshing(true);
@@ -82,7 +111,18 @@ export function ConflictCompare({ file, projectToken, diskHash, editor, onCopy }
   const stats = view.kind === 'ready' && view.ops ? diffStats(view.ops) : null;
 
   return (
-    <section className="compare" aria-label="내 화면과 디스크의 차이">
+    <section
+      ref={section}
+      className="compare"
+      aria-label="내 화면과 디스크의 차이"
+      onFocus={(e) => {
+        // 키보드로 옮긴 포커스가 고정된 충돌 안내 뒤에 가리면 안내 아래로 내린다 (마우스 클릭 중에는 화면을 움직이지 않는다)
+        const pane = section.current?.closest('.editor-pane');
+        const banner = pane?.querySelector('.conflict');
+        if (!pane || !banner || !e.target.matches(':focus-visible')) return;
+        pane.scrollTop -= Math.max(0, banner.getBoundingClientRect().bottom - e.target.getBoundingClientRect().top);
+      }}
+    >
       <header>
         <strong>내 화면 ↔ 디스크 차이</strong>
         {stats && (
