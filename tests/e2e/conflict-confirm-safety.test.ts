@@ -86,12 +86,24 @@ test('충돌 해결 확인: 기본값은 머무르기, 확인 중 글·디스크
     await voided.waitFor();
     assert.equal(await readFile(path, 'utf8'), doc('Outside'), '쓰지 않는다');
 
+    // 2-1) 덮어쓰기 확인 중 디스크가 또 바뀌면 승인해도 그 새 내용을 덮지 않고, 아무것도 하지 않았다고 알린다 (조용하면 같은 선택을 다시 눌러 보지 못한 내용을 지운다)
+    await overwrite.click();
+    await opened(4);
+    assert.equal(await voided.count(), 0, '새로 물으면 앞의 안내는 지워진다');
+    await writeFile(path, doc('Outside newer'));
+    await page.waitForTimeout(1500); // 감시 알림이 도착할 시간
+    await answer(3, 0);
+    await voided.waitFor({ timeout: 10_000 });
+    assert.equal(await readFile(path, 'utf8'), doc('Outside newer'), '새 바깥 내용은 그대로');
+    assert.equal(await editor.innerText(), 'Alpha text MINE LATER', '화면의 글도 그대로');
+    assert.equal(await banner.count(), 1);
+
     // 3) 불러오기 확인 중 파일이 지워지면 승인해도 화면의 글을 버리지 않는다
     await reload.click();
-    await opened(4);
+    await opened(5);
     await rm(path);
     await page.getByRole('button', { name: '내 것으로 다시 만들기' }).waitFor({ timeout: 15_000 });
-    await answer(3, 0);
+    await answer(4, 0);
     await voided.waitFor();
     assert.equal(await editor.innerText(), 'Alpha text MINE LATER', '글이 남는다');
 
@@ -99,7 +111,7 @@ test('충돌 해결 확인: 기본값은 머무르기, 확인 중 글·디스크
     await writeFile(path, doc('Outside again'));
     await overwrite.waitFor({ timeout: 15_000 });
     await overwrite.click();
-    await opened(5);
+    await opened(6);
     // 배너는 쓰기를 시작할 때(저장 중) 먼저 사라진다: 늦은 쓰기를 흉내 내고, 저장 완료 표시와 파일 내용을 기다린다. 쓰기 결과도 기록해 실패가 아님을 본다
     await app.evaluate(({ ipcMain }) => {
       const g = globalThis as unknown as { writeResults: string[] };
@@ -113,7 +125,7 @@ test('충돌 해결 확인: 기본값은 머무르기, 확인 중 글·디스크
         return result;
       });
     });
-    await answer(4, 0);
+    await answer(5, 0);
     await page.getByRole('status').getByText('저장됨', { exact: true }).waitFor({ timeout: 15_000 });
     assert.deepEqual(await app.evaluate(() => (globalThis as unknown as { writeResults: string[] }).writeResults), ['saved'], '쓰기 한 번, 성공');
     assert.equal(await readFile(path, 'utf8'), doc('Alpha text MINE LATER'));
