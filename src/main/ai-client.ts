@@ -58,9 +58,28 @@ export function toAiError(e: unknown): AiError {
   return new AiError(e instanceof Error ? e.message : String(e), 'other');
 }
 
-/** fetch를 바꿔 끼울 수 있게 둔다 (테스트에서 네트워크 없이 확인) */
-export function createOpenAiClient(apiKey: string, options: { fetch?: typeof fetch; maxRetries?: number } = {}): AiClient {
-  const client = new OpenAI({ apiKey, timeout: REQUEST_TIMEOUT_MS, maxRetries: 3, ...options });
+const OPENAI_API_URL = 'https://api.openai.com/v1';
+/** SDK가 읽어 전송 대상이나 청구를 바꾸는 환경 변수. SDK를 올릴 때 다시 확인한다 */
+const TARGET_ENV = ['OPENAI_BASE_URL', 'OPENAI_ORG_ID', 'OPENAI_PROJECT_ID', 'OPENAI_CUSTOM_HEADERS'];
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/**
+ * 보낼 주소. 화면은 OpenAI로 보낸다고 말하므로, 주변 환경 변수가 대상·청구를 바꾸려 하면 조용히 무시하지 않고 보내지 않는다.
+ * 예외는 개발 실행(devRun)의 loopback OPENAI_BASE_URL 하나뿐이다 (E2E의 가짜 서버)
+ */
+function targetUrl(env: NodeJS.ProcessEnv, devRun: boolean): string {
+  const set = TARGET_ENV.filter((name) => env[name]?.trim());
+  if (set.length === 0) return OPENAI_API_URL;
+  const base = env['OPENAI_BASE_URL']?.trim();
+  if (devRun && set.length === 1 && base && URL.canParse(base) && LOOPBACK_HOSTS.has(new URL(base).hostname)) return base;
+  throw new AiError(`OpenAI에 아무것도 보내지 않았습니다. 환경 변수 ${set.join(', ')} 때문에 전송 대상이나 청구가 달라질 수 있습니다. 환경 변수를 지우고 앱을 다시 시작하세요.`, 'other');
+}
+
+/** fetch를 바꿔 끼울 수 있게 둔다 (테스트에서 네트워크 없이 확인). 연결 확인·분석·검사가 모두 여기서 클라이언트를 만든다 */
+export function createOpenAiClient(apiKey: string, options: { fetch?: typeof fetch; maxRetries?: number; env?: NodeJS.ProcessEnv; devRun?: boolean } = {}): AiClient {
+  const { env = process.env, devRun = false, ...rest } = options;
+  // null은 SDK의 환경 변수 기본값을 끈다 (undefined는 끄지 않는다). logLevel은 OPENAI_LOG가 요청 내용을 콘솔에 쓰지 않게 고정한다
+  const client = new OpenAI({ apiKey, baseURL: targetUrl(env, devRun), organization: null, project: null, adminAPIKey: null, logLevel: 'warn', timeout: REQUEST_TIMEOUT_MS, maxRetries: 3, ...rest });
   return {
     async check(model) {
       try {

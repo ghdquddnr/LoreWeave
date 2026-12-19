@@ -152,6 +152,8 @@ function startWatching(path: string): void {
 }
 
 const userData = () => app.getPath('userData');
+/** `electron .` 개발 실행인가 (index.ts의 개발 서버 조건과 같다). 폴더 실행본은 isPackaged가 false라 defaultApp을 함께 본다 */
+const devRun = () => process.defaultApp === true && !app.isPackaged;
 
 /**
  * strict: 환경설정의 상태 조회(ai:status)만 true. 설정 파일이나 키 파일을 읽다 I/O 오류가 나면 기본 모델·키 없음을 실제 값처럼 돌려주지 않고 오류를 전달한다.
@@ -478,7 +480,7 @@ export function registerIpc(): void {
     const key = await loadApiKey(userData());
     if (!key) return { ok: false, message: 'API 키가 없습니다' };
     try {
-      await createOpenAiClient(key).check((await readSettings(userData())).aiModel);
+      await createOpenAiClient(key, { devRun: devRun() }).check((await readSettings(userData())).aiModel);
       return { ok: true };
     } catch (e) {
       return { ok: false, message: toAiError(e).message };
@@ -564,7 +566,7 @@ export function registerIpc(): void {
         return await work({
           root: path,
           store,
-          client: createOpenAiClient(key),
+          client: createOpenAiClient(key, { devRun: devRun() }),
           model: settings.aiModel,
           signal: controller.signal,
           onProgress: (p) => sender.send(CHANNELS.aiProgress, p),

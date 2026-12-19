@@ -1,5 +1,5 @@
-// E2E용 가짜 OpenAI 서버. 앱은 OpenAI SDK의 표준 설정(OPENAI_BASE_URL)으로 이 서버를 부른다.
-// 제품 코드에는 테스트 전용 장치가 없다.
+// E2E용 가짜 OpenAI 서버. 앱은 개발 실행(`electron .`)에서만 loopback OPENAI_BASE_URL로 이 서버를 부른다 (ai-client.ts).
+// 폴더 실행본은 이 변수가 있으면 아무것도 보내지 않는다.
 
 import { createServer, STATUS_CODES, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';

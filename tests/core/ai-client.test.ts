@@ -124,3 +124,87 @@ test('설정: 기본값, 모르는 모델은 기본 모델로, 깨진 파일은 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+// 전송 대상·청구: 주변 환경 변수로 OpenAI가 아닌 곳에 보내거나 다른 조직·프로젝트에 청구되지 않는다. 모두 fake fetch라 밖으로 나가는 것은 없다
+const SECRET = 'SECRET-VALUE';
+function recording() {
+  const sent: { url: string; headers: Headers }[] = [];
+  const fn = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    sent.push({ url, headers: new Headers(init?.headers) });
+    return json(200, url.endsWith('/responses') ? responseBody('completed', '{}') : { id: 'gpt-6-luna', object: 'model', created: 0, owned_by: 'openai' });
+  }) as typeof fetch;
+  return { fetch: fn, sent };
+}
+const probeCall = { model: 'gpt-6-luna', system: 's', user: 'u', schema: { name: 'x', schema: {} } };
+
+test('전송 대상: 환경 변수가 없으면 확인·생성 모두 api.openai.com에 저장한 키로만 보낸다 (조직·프로젝트 헤더 없음)', async () => {
+  const f = recording();
+  const client = createOpenAiClient('sk-synthetic', { fetch: f.fetch, env: {} });
+  await client.check('gpt-6-luna');
+  await client.json(probeCall);
+  assert.deepEqual(f.sent.map((r) => r.url), ['https://api.openai.com/v1/models/gpt-6-luna', 'https://api.openai.com/v1/responses']);
+  for (const r of f.sent) {
+    assert.equal(r.headers.get('authorization'), 'Bearer sk-synthetic');
+    assert.equal(r.headers.get('openai-organization'), null);
+    assert.equal(r.headers.get('openai-project'), null);
+  }
+});
+
+test('전송 대상: 대상·청구를 바꾸는 환경 변수가 있으면 만들 때 거절하고 아무것도 보내지 않는다. 값은 안내에 넣지 않는다', () => {
+  const f = recording();
+  for (const [name, value] of [
+    ['OPENAI_BASE_URL', `https://${SECRET}.invalid/v1`],
+    ['OPENAI_BASE_URL', 'http://127.0.0.1:1/v1'],
+    ['OPENAI_ORG_ID', SECRET],
+    ['OPENAI_PROJECT_ID', SECRET],
+    ['OPENAI_CUSTOM_HEADERS', `Authorization: ${SECRET}`],
+  ] as const) {
+    assert.throws(
+      () => createOpenAiClient('sk-synthetic', { fetch: f.fetch, env: { [name]: value } }),
+      (e: unknown) => e instanceof AiError && e.message.includes(name) && e.message.includes('아무것도 보내지 않았습니다') && !e.message.includes(SECRET),
+      name,
+    );
+  }
+  assert.equal(f.sent.length, 0);
+});
+
+test('전송 대상: 개발 실행에서만 loopback 가짜 서버를 쓴다. loopback이 아니거나 다른 변수가 함께 있으면 거절한다', async () => {
+  for (const base of ['http://127.0.0.1:4567/v1', 'http://localhost:4567/v1', 'http://[::1]:4567/v1']) {
+    const f = recording();
+    await createOpenAiClient('sk-synthetic', { fetch: f.fetch, devRun: true, env: { OPENAI_BASE_URL: base } }).check('gpt-6-luna');
+    assert.equal(f.sent[0]!.url, `${base}/models/gpt-6-luna`);
+  }
+  const f = recording();
+  for (const env of [
+    { OPENAI_BASE_URL: 'https://proxy.invalid/v1' },
+    { OPENAI_BASE_URL: 'http://127.0.0.1.invalid/v1' },
+    { OPENAI_BASE_URL: 'http://127.0.0.1@proxy.invalid/v1' },
+    { OPENAI_BASE_URL: 'not a url' },
+    { OPENAI_BASE_URL: 'http://127.0.0.1:4567/v1', OPENAI_PROJECT_ID: 'p' },
+    { OPENAI_ORG_ID: 'o' },
+  ]) {
+    assert.throws(() => createOpenAiClient('sk-synthetic', { fetch: f.fetch, devRun: true, env }), AiError, JSON.stringify(env));
+  }
+  assert.equal(f.sent.length, 0);
+});
+
+test('전송 대상: SDK가 읽는 다른 환경 변수(관리자 키·로그·웹훅·API 키)가 실제 환경에 있어도 대상·인증·청구는 그대로다', async () => {
+  const names = ['OPENAI_ADMIN_KEY', 'OPENAI_API_KEY', 'OPENAI_LOG', 'OPENAI_WEBHOOK_SECRET'];
+  const before = names.map((n) => [n, process.env[n]] as const);
+  for (const n of names) process.env[n] = n === 'OPENAI_LOG' ? 'debug' : SECRET;
+  try {
+    const f = recording();
+    const client = createOpenAiClient('sk-synthetic', { fetch: f.fetch, env: process.env });
+    await client.check('gpt-6-luna');
+    await client.json(probeCall);
+    for (const r of f.sent) {
+      assert.ok(r.url.startsWith('https://api.openai.com/v1/'));
+      assert.ok(![...r.headers.values()].some((v) => v.includes(SECRET)));
+      assert.equal(r.headers.get('authorization'), 'Bearer sk-synthetic');
+    }
+  } finally {
+    for (const [n, v] of before) if (v === undefined) delete process.env[n];
+    else process.env[n] = v;
+  }
+});
