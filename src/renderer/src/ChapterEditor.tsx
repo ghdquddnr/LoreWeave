@@ -370,6 +370,8 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
             expected === undefined ? hash.current : expected,
             projectToken,
           );
+          // 덮어쓰기·다시 만들기를 골랐는데 그사이 디스크가 바뀌어 쓰지 않았다면 알린다: 조용히 안내만 남으면 같은 선택을 다시 눌러 보지 못한 새 내용을 지운다
+          if (write.status === 'conflict' && expected !== undefined) setVoided(true);
           // 쓰는 동안 바깥 변경 충돌(watcher)이 알려졌다면 그 충돌이 최신 상태다: 이 저장의 결과(성공·conflict·실패)로 해시·저장 상태·충돌 안내를 덮지 않는다
           if (conflictSeq.current !== seq) return false;
           if (write.status === 'conflict') {
