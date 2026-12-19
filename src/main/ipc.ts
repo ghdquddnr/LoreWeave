@@ -24,6 +24,7 @@ import {
   reissueChapterId,
   retitleChapter,
   writeChapter,
+  overwriteChapter,
 } from './project-files.ts';
 import { canEncrypt, deleteApiKey, hasStoredApiKey, loadApiKey, saveApiKey } from './secrets.ts';
 import { readSettings, readSettingsStrict, updateSettings } from './settings.ts';
@@ -247,7 +248,7 @@ const keptTextHint = (stay: string) => `[${stay}]를 고르면 글이 화면에 
 const DISCARD_DIALOGS: Record<DiscardKind, { title: string; action: string; detail: string }> = {
   leave: { title: '저장하지 못한 변경이 있습니다', action: '저장하지 않고 계속', detail: keptTextHint('머무르기') },
   reload: { title: '저장하지 못한 변경이 있습니다', action: '내 수정을 버리고 불러오기', detail: keptTextHint('머무르기') },
-  overwrite: { title: '외부 수정을 덮어씁니다', action: '덮어쓰기', detail: '[머무르기]를 고르면 파일과 화면이 그대로입니다. [차이 보기]로 외부 수정을 먼저 확인할 수 있습니다.' },
+  overwrite: { title: '디스크의 파일을 바꿉니다', action: '덮어쓰기', detail: '[머무르기]를 고르면 파일과 화면이 그대로입니다. [차이 보기]로 지금 파일의 내용을 먼저 확인할 수 있습니다.' },
 };
 
 /**
@@ -412,10 +413,10 @@ export function registerIpc(): void {
   ipcMain.handle(CHANNELS.chaptersList, (_e, token: number) => listChapters(requireProject(token)));
   ipcMain.handle(CHANNELS.chapterRead, (_e, file: string, token: number) => readChapter(requireProject(token), file));
   ipcMain.handle(CHANNELS.chapterHash, (_e, file: string, token: number) => chapterHash(requireProject(token), file));
-  ipcMain.handle(CHANNELS.chapterWrite, async (_e, file: string, text: string, expectedHash: string | null, token: number) => {
+  ipcMain.handle(CHANNELS.chapterWrite, async (_e, file: string, text: string, expectedHash: string | null, token: number, keepReplaced?: boolean) => {
     // root는 await 전에 정한다: 이미 시작한 저장은 프로젝트를 바꿔도 원래 폴더에서 끝난다
     const path = requireProject(token);
-    const result = await writeChapter(path, file, text, expectedHash);
+    const result = keepReplaced && expectedHash !== null ? await overwriteChapter(path, file, text, expectedHash) : await writeChapter(path, file, text, expectedHash);
     if (result.status === 'saved' && stillOpen(token)) {
       ownWrites.set(file, result.hash);
       const ticket = takeIndexTicket(file);

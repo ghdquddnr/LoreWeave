@@ -40,7 +40,8 @@ export interface ChapterContent {
 }
 
 export type WriteResult =
-  | { status: 'saved'; hash: string }
+  /** kept: 덮어쓰기 전에 남긴 사본의 파일 이름 (chapters 폴더 안) */
+  | { status: 'saved'; hash: string; kept?: string }
   /** 디스크 내용이 마지막으로 읽은 것과 다르다. 파일이 없어졌으면 diskHash는 null */
   | { status: 'conflict'; diskHash: string | null };
 
@@ -221,6 +222,47 @@ export async function writeChapter(root: string, file: string, text: string, exp
   const diskHash = await diskHashOf(path);
   if (diskHash !== expectedHash) return { status: 'conflict', diskHash };
   return atomicWrite(path, Buffer.from(text, 'utf8'), expectedHash, hooks);
+}
+
+/**
+ * 충돌의 [내 것으로 덮어쓰기]. 그 자리의 파일은 같은 화의 수정이 아니라 이름·순서 바꾸기로 들어온 다른 화의 하나뿐인 사본일 수 있고
+ * id로는 구별할 수 없다(id 없는 원고, 중복 id). 그래서 확인한 해시의 바이트를 새 파일에 먼저 남기고, 남기지 못하면 덮어쓰지 않는다.
+ * 사본 이름은 `.md`로 끝나지 않아 화 목록에 나오지 않는다. 해시 확인과 이름 바꾸기 사이의 한계는 writeChapter와 같다.
+ */
+export async function overwriteChapter(root: string, file: string, text: string, expectedHash: string, hooks?: WriteHooks): Promise<WriteResult> {
+  const bytes = await readBytes(chapterPath(root, file));
+  if (!bytes || hashOf(bytes) !== expectedHash) return { status: 'conflict', diskHash: bytes ? hashOf(bytes) : null };
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '');
+  const kept = `${file}.덮어쓰기-전-${stamp}-${randomUUID().slice(0, 8)}.bak`;
+  const keptPath = join(root, CHAPTERS_DIR, kept);
+  const discard = () => rm(keptPath, { force: true }).catch(() => undefined);
+  try {
+    const handle = await open(keptPath, 'wx');
+    try {
+      await handle.writeFile(bytes);
+      await handle.sync();
+    } catch (e) {
+      await handle.close().catch(() => undefined);
+      await discard();
+      throw e;
+    }
+    await handle.close();
+  } catch (e) {
+    throw new Error(`바꾸기 전 파일의 사본을 남기지 못해 덮어쓰지 않았습니다 (${(e as Error).message})`);
+  }
+  // 쓰지 않았으면(그사이 디스크가 바뀜, 저장 오류) 사본도 남기지 않는다
+  let result: WriteResult;
+  try {
+    result = await writeChapter(root, file, text, expectedHash, hooks);
+  } catch (e) {
+    await discard();
+    throw e;
+  }
+  if (result.status !== 'saved') {
+    await discard();
+    return result;
+  }
+  return { ...result, kept };
 }
 
 export async function createChapter(root: string): Promise<{ file: string } & ChapterContent> {

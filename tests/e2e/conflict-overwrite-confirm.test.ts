@@ -11,7 +11,7 @@ import type { ElectronApplication, Page } from 'playwright';
 import { closeWindow, launch, stubFolderDialog, tempDir } from './launch.ts';
 
 const doc = (body: string) => `﻿---\r\nid: one\r\ntitle: One\r\n---\r\n${body}\r\n`;
-const MESSAGE = '디스크의 외부 수정이 사라지고 지금 화면의 내용으로 저장됩니다. 계속할까요?';
+const MESSAGE = '지금 디스크의 파일(다른 화일 수 있습니다)이 화면의 글로 바뀝니다. 바꾸기 전 파일은 chapters 폴더에 .bak 사본으로 남깁니다. 계속할까요?';
 
 interface Writes {
   calls: { expected: string | null; status: string }[];

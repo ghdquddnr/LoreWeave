@@ -786,6 +786,8 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
     [],
   );
 
+  const onKept = useCallback((name: string) => setNotice(`바꾸기 전 파일을 chapters/${name}에 남겼습니다`), []);
+
   const onMatchMissing = useCallback(() => setNotice('검색한 뒤 본문이 바뀌어 그 일치를 찾을 수 없습니다. 다시 검색해 주세요.'), []);
 
   const jumpHere = (at: QuoteLocation | null) =>
@@ -1009,6 +1011,7 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
             {file ? (
               <ChapterEditor
                 key={editorKey}
+                onKept={onKept}
                 preload={preload.current}
                 ref={editor}
                 file={file}

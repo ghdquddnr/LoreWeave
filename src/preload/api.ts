@@ -83,7 +83,7 @@ export interface LoreweaveApi {
     /** token: 이 화를 연 프로젝트의 token (ProjectOpened.token). 지금 열린 프로젝트가 아니면 거절한다 */
     read(file: string, token: number): Promise<ChapterContent>;
     /** expectedHash: 마지막으로 읽거나 저장한 내용의 해시. null이면 파일이 없어야 한다 (지워진 화를 다시 만들 때) */
-    write(file: string, text: string, expectedHash: string | null, token: number): Promise<WriteResult>;
+    write(file: string, text: string, expectedHash: string | null, token: number, keepReplaced?: boolean): Promise<WriteResult>;
     create(token: number): Promise<{ file: string } & ChapterContent>;
     /** 원고 전체 검색. 색인이 준비될 때까지 기다린다 */
     /** token: 검색을 시작한 화면의 프로젝트 token (ProjectOpened.token). 지금 열린 프로젝트가 아니면(초기 색인을 기다리는 사이 바뀐 경우 포함) STALE_PROJECT로 거절한다 */
