@@ -576,7 +576,7 @@ export function App({ boot, systemDark }: { boot: AppearanceBootstrap; systemDar
       }
       let saved;
       try {
-        saved = await api.chapters.setTitle(target, title, project.token);
+        saved = await api.chapters.setTitle(target, title, editor.current?.headerId() ?? null, project.token);
       } catch (e) {
         if (isCurrent(gen)) {
           fail(e, '제목을 바꾸지 못했습니다. ');
