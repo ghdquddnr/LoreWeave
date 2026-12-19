@@ -246,6 +246,8 @@ button {
 .conflict {
   position: sticky;
   top: 0;
+  /* 뒤에 오는 원고(ProseMirror는 position: relative)가 스크롤될 때 배너의 복구 버튼을 덮지 않게 */
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
