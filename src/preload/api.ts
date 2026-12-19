@@ -97,7 +97,7 @@ export interface LoreweaveApi {
      * frontmatter title 한 줄만 바꾼다. 실패하면 파일은 그대로다.
      * title·text·hash는 새 파일의 것, baseHash는 바꾸기 직전에 읽은 내용의 해시다 (편집기가 알던 내용 위에 바꿨는지 가린다)
      */
-    setTitle(file: string, title: string, shownId: string | null, token: number): Promise<{ title: string; text: string; hash: string; baseHash: string }>;
+    setTitle(file: string, title: string, knownHash: string, token: number): Promise<{ title: string; text: string; hash: string; baseHash: string }>;
     /** 디스크에 있는 화 파일의 해시. 파일이 없으면 null (읽지 못하면 거절) */
     hash(file: string, token: number): Promise<string | null>;
     /** 다른 프로그램이 화 파일을 바꾸거나 지웠을 때 (지웠으면 hash는 null). 이 앱이 쓴 변경은 알리지 않는다 */

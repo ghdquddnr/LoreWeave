@@ -273,11 +273,11 @@ export async function reissueChapterId(root: string, file: string): Promise<{ id
 /**
  * 화의 frontmatter `title` 한 줄을 바꾼다 (파일 이름·순서·본문은 그대로).
  * 읽은 뒤 쓰기 전에 다른 프로그램이 바꿨으면 쓰지 않고 실패한다.
- * shownId는 화면에 열린 화의 id다. 디스크의 id가 다르면 감시 알림을 놓친 사이 그 자리에 다른 화가 들어온 것이므로 쓰지 않는다.
+ * knownHash는 편집기가 마지막으로 읽었거나 저장한 내용의 해시다. 디스크가 그와 다르면(감시 알림을 놓친 외부 수정·다른 화로의 교체) 쓰지 않는다.
  */
-export async function retitleChapter(root: string, file: string, title: string, shownId: string | null): Promise<{ title: string; baseHash: string } & ChapterContent> {
+export async function retitleChapter(root: string, file: string, title: string, knownHash: string): Promise<{ title: string; baseHash: string } & ChapterContent> {
   const { text, hash } = await readChapter(root, file);
-  if (chapterInfo(text, file).id !== shownId) throw new Error('이 자리의 파일이 다른 화로 바뀌었습니다. 폴더를 다시 열어 확인하세요');
+  if (hash !== knownHash) throw new Error('화면에 연 내용과 파일이 달라 바꾸지 않았습니다. 이 화의 탭을 닫았다가 다시 열어 내용을 확인한 뒤 바꾸세요');
   const next = setChapterTitle(text, title);
   const result = await writeChapter(root, file, next, hash);
   if (result.status === 'conflict') throw new Error('다른 프로그램에서 바뀌는 중이라 제목을 바꾸지 못했습니다');

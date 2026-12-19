@@ -14,7 +14,6 @@ import { friendlyReadError } from './userError.ts';
 import { reviewMarksKey, type MarkRange } from './editor/reviewMarks.ts';
 import { locateQuote } from '../../core/ai/locate.ts';
 import { visibleLines } from '../../core/manuscript/lines.ts';
-import { readFrontmatterFields } from '../../core/project/chapters.ts';
 
 const AUTOSAVE_DELAY_MS = 1500;
 const RETRY_DELAY_MS = 5000;
@@ -53,8 +52,8 @@ export interface ChapterEditorHandle {
    * 바꾸기 직전 내용(baseHash)이 이 편집기가 알던 것과 다르거나 저장 안 된 것이 있으면 아무것도 바꾸지 않고 false (부모가 다시 읽는다)
    */
   adoptHeader(text: string, baseHash: string, hash: string): boolean;
-  /** 편집기가 열어 둔 화의 frontmatter id */
-  headerId(): string | null;
+  /** 편집기가 마지막으로 읽었거나 저장한 파일 해시 */
+  savedHash(): string;
   /** 편집기로 포커스를 돌린다. PM 상태의 선택으로 DOM 선택을 되돌려 놓는다 (팔레트·대화상자를 닫은 뒤) */
   focus(): void;
 }
@@ -501,7 +500,7 @@ const LoadedEditor = forwardRef<ChapterEditorHandle, Props & { loaded: Loaded }>
         hash.current = next;
         return true;
       },
-      headerId: () => readFrontmatterFields(envelope.current.frontmatter)['id'] || null,
+      savedHash: () => hash.current ?? '',
       // 편집 가능 여부만 바꾸고 변경 알림(onUpdate)은 내지 않는다
       setLocked: (on) => editor?.setEditable(!on, false),
       focus: () => editor?.view.focus(),

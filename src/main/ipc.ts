@@ -453,9 +453,9 @@ export function registerIpc(): void {
       return { list: null, listError: e instanceof Error ? e.message : String(e) };
     }
   });
-  ipcMain.handle(CHANNELS.chapterSetTitle, async (_e, file: string, title: string, shownId: string | null, token: number) => {
+  ipcMain.handle(CHANNELS.chapterSetTitle, async (_e, file: string, title: string, knownHash: string, token: number) => {
     const path = requireProject(token);
-    const saved = await retitleChapter(path, file, title, shownId);
+    const saved = await retitleChapter(path, file, title, knownHash);
     if (stillOpen(token)) {
       ownWrites.set(file, saved.hash);
       await updateIndex((i) => reindexChapter(i, path, file));

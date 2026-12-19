@@ -228,11 +228,12 @@ test('화 제목을 바꿔도 본문 실행 취소·다시 실행·커서가 남
     assert.equal(await readFile(join(dir, 'chapters', '002.md'), 'utf8'), TWO);
     assert.deepEqual(await readdir(join(dir, 'chapters')), ['001.md', '002.md']);
 
-    // 편집기가 모르는 사이(감시 알림 전) 본문이 바뀐 화의 제목을 바꾸면, 옛 본문을 새 기준으로 저장하지 않고 디스크를 다시 읽는다
+    // 편집기가 모르는 사이(감시 알림 전) 본문이 바뀐 화의 제목은 바꾸지 않는다. 알림으로 다시 읽은 뒤에는 바꿀 수 있다
     await app.evaluate(
       ({ ipcMain }, { path, external }) => {
         const map = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => Promise<unknown>> })._invokeHandlers;
         const set = map.get('chapter:set-title')!;
+        (globalThis as unknown as { realSetTitle: typeof set }).realSetTitle = set;
         map.set('chapter:set-title', (...args: unknown[]) => {
           process.getBuiltinModule('fs').writeFileSync(path, external);
           return set(...args);
@@ -242,7 +243,14 @@ test('화 제목을 바꿔도 본문 실행 취소·다시 실행·커서가 남
     );
     await openTitle(page, '셋째 제목');
     await input(page).press('Enter');
+    await page.getByText('화면에 연 내용과 파일이 달라', { exact: false }).waitFor();
+    assert.equal(await disk(), doc('새 제목', '밖에서 고친 본문'));
     await line('밖에서 고친 본문');
+    await app.evaluate(({ ipcMain }) => {
+      const map = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => Promise<unknown>> })._invokeHandlers;
+      map.set('chapter:set-title', (globalThis as unknown as { realSetTitle: (...a: unknown[]) => Promise<unknown> }).realSetTitle);
+    });
+    await input(page).press('Enter');
     await input(page).waitFor({ state: 'detached' });
     await type(page, ' Z');
     await eventually('외부 본문 위의 저장', async () => (await disk()) === doc('셋째 제목', '밖에서 고친 본문 Z'));
